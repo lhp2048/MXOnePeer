@@ -39,6 +39,50 @@ void main() {
     expect(find.text('100.64.0.2'), findsNothing);
   });
 
+  testWidgets('switching the selected node reloads detail', (tester) async {
+    final nodes = [
+      TailNode(
+        hostname: 'one',
+        dnsName: 'one.tail',
+        tailscaleIPs: const ['100.64.0.1'],
+        online: true,
+      ),
+      TailNode(
+        hostname: 'two',
+        dnsName: 'two.tail',
+        tailscaleIPs: const ['100.64.0.2'],
+        online: true,
+      ),
+    ];
+
+    await tester.pumpWidget(MaterialApp(
+      home: NodeSplitPage(
+        nodes: nodes,
+        detail: (node) {
+          return NodeDetailPage(
+            ip: node.tailscaleIPs.first,
+            loader: (ip) async {
+              return NodeStatus(
+                hostname: ip == '100.64.0.1' ? 'one' : 'two',
+                dnsName: ip == '100.64.0.1' ? 'one.tail' : 'two.tail',
+              );
+            },
+          );
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('one.tail'), findsOneWidget);
+
+    await tester.tap(find.text('two'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('two.tail'), findsOneWidget);
+    expect(find.text('one.tail'), findsNothing);
+    expect(find.text('one'), findsOneWidget);
+  });
+
   testWidgets('empty split explains that there are no nodes', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: NodeSplitPage(nodes: [], detail: _unusedDetail),

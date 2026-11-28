@@ -89,7 +89,12 @@ class _NodeSplitPageState extends State<NodeSplitPage> {
           Expanded(
             child: selected == null
                 ? const Center(child: Text('选择一个节点'))
-                : widget.detail(selected),
+                : KeyedSubtree(
+                    key: ValueKey<String>(
+                      '${selected.dnsName}|${selected.hostname}|${selected.tailscaleIPs.join(',')}|${selected.self}',
+                    ),
+                    child: widget.detail(selected),
+                  ),
           ),
         ],
       ),
