@@ -39,7 +39,7 @@ void main() {
 
     expect(find.text('peer'), findsOneWidget);
     expect(find.text('离线'), findsOneWidget);
-    expect(find.text('100.64.0.2'), findsOneWidget);
+    expect(find.text('100.64.0.2'), findsNothing);
 
     await tester.tap(find.text('peer'));
     await tester.pumpAndSettle();
