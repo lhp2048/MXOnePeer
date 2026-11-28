@@ -143,4 +143,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('选择文件'), findsNothing);
   });
+
+  testWidgets('detail groups show status and refresh reloads', (tester) async {
+    var loads = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: NodeDetailPage(
+        ip: '100.64.0.2',
+        loader: (_) async {
+          loads += 1;
+          if (loads == 1) {
+            throw Exception('fail');
+          }
+          return const NodeStatus(
+            hostname: 'peer',
+            dnsName: 'peer.tailnet.ts.net',
+            tailscaleIPs: ['100.64.0.2', 'fd7a:115c:a1e0::1'],
+            online: false,
+            backendState: 'Offline',
+            runtime: 'go/linux/amd64',
+          );
+        },
+        openBrowser: (_, __) async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('读不到状态'), findsOneWidget);
+    expect(find.text('选择文件'), findsNothing);
+    expect(find.text('端口'), findsOneWidget);
+    expect(find.text('刷新'), findsOneWidget);
+
+    await tester.tap(find.text('刷新'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('状态'), findsOneWidget);
+    expect(find.text('peer.tailnet.ts.net'), findsOneWidget);
+    expect(find.text('100.64.0.2'), findsOneWidget);
+    expect(find.text('fd7a:115c:a1e0::1'), findsOneWidget);
+    expect(find.text('离线'), findsOneWidget);
+    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text('go/linux/amd64'), findsOneWidget);
+    expect(find.text('打开网页'), findsOneWidget);
+    expect(loads, 2);
+  });
 }

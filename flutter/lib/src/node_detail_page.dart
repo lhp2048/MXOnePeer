@@ -142,6 +142,43 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
     }
   }
 
+  Widget _group(String title, List<Widget> children) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 12, bottom: 6),
+          child: Text(title, style: const TextStyle(color: Color(0xFF8E8E93))),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xFFF5F5F7),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: children,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _row(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          SizedBox(width: 72, child: Text(label)),
+          Expanded(child: Text(value)),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final status = _status;
@@ -151,52 +188,52 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
         widget.pickUpgrade != null &&
         widget.sendUpgrade != null;
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          if (_failed) const Text('读不到状态'),
-          if (!_failed && status != null) ...[
-            Text(status.hostname),
-            Text(status.dnsName),
-            for (final ip in status.tailscaleIPs) Text(ip),
-            Text(status.online ? '在线' : '离线'),
-            Text(status.backendState),
-            if (status.runtime.isNotEmpty) Text(status.runtime),
-          ],
+          _group('状态', [
+            if (_failed) const Text('读不到状态'),
+            if (!_failed && status != null) ...[
+              _row('主机名', status.hostname),
+              _row('域名', status.dnsName),
+              for (var i = 0; i < status.tailscaleIPs.length; i++)
+                _row(i == 0 ? '地址' : '', status.tailscaleIPs[i]),
+              _row('在线', status.online ? '在线' : '离线'),
+              _row('连接状态', status.backendState),
+              if (status.runtime.isNotEmpty) _row('运行时', status.runtime),
+            ],
+            TextButton(onPressed: _load, child: const Text('刷新')),
+          ]),
           if (canUpgrade) ...[
-            FilledButton(
-              onPressed: _pickFile,
-              child: const Text('选择文件'),
-            ),
-            FilledButton(
-              onPressed: _pick == null || _sending ? null : _send,
-              child: const Text('发送'),
-            ),
-            if (_pick != null) Text(_pick!.name),
+            const SizedBox(height: 16),
+            _group('更换程序', [
+              FilledButton(onPressed: _pickFile, child: const Text('选择文件')),
+              FilledButton(
+                onPressed: _pick == null || _sending ? null : _send,
+                child: const Text('发送'),
+              ),
+              if (_pick != null) Text(_pick!.name),
+              if (_message != null) Text(_message!),
+            ]),
           ],
-          if (_message != null) Text(_message!),
-          FilledButton(
-            onPressed: _load,
-            child: const Text('刷新'),
-          ),
           if (widget.openBrowser != null) ...[
-            const SizedBox(height: 24),
-            TextField(
-              controller: _port,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '端口'),
-            ),
-            TextField(
-              controller: _path,
-              decoration: const InputDecoration(labelText: '路径'),
-            ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: _openBrowser,
-              child: const Text('打开'),
-            ),
-            if (_browserError.isNotEmpty) Text(_browserError),
+            const SizedBox(height: 16),
+            _group('打开网页', [
+              TextField(
+                controller: _port,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: '端口'),
+              ),
+              TextField(
+                controller: _path,
+                decoration: const InputDecoration(labelText: '路径'),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: _openBrowser, child: const Text('打开')),
+              if (_browserError.isNotEmpty) Text(_browserError),
+            ]),
           ],
         ],
       ),
