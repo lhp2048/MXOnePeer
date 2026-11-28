@@ -6,13 +6,15 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'src/browse_history.dart';
+import 'src/browser_window.dart';
 import 'src/engine.dart';
 import 'src/local_api.dart';
 import 'src/login_page.dart';
-import 'src/node_browser_page.dart';
 import 'src/node.dart';
 import 'src/node_detail_page.dart';
-import 'src/node_list_page.dart';
+import 'src/node_key.dart';
+import 'src/node_split_page.dart';
 import 'src/session.dart';
 
 final localApiProvider = Provider<LocalApi>((ref) => LocalApi());
@@ -64,6 +66,10 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
   bool _refreshing = false;
   bool _refreshAgain = false;
   bool _exitRequested = false;
+  final BrowseHistory _history = FileBrowseHistory(
+    File('${clientStateDir()}/browse-history.json'),
+  );
+  final BrowserWindow _browser = BrowserWindow.platform;
 
   @override
   void initState() {
@@ -272,55 +278,17 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
     }
   }
 
-  void _open(TailNode node) {
-    final ip = node.tailscaleIPs.isEmpty ? '' : node.tailscaleIPs.first;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => NodeDetailPage(
-          ip: ip,
-          loader: (address) {
-            if (address.isEmpty) {
-              return Future<NodeStatus>.error(LocalApiException('读不到状态'));
-            }
-            return ref.read(localApiProvider).nodeStatus(address);
-          },
-          pickUpgrade: () async {
-            final file = await openFile();
-            if (file == null) {
-              return null;
-            }
-            return UpgradePick(file.name, await file.readAsBytes());
-          },
-          sendUpgrade: (runtime, filename, bytes) {
-            return ref.read(localApiProvider).uploadPackage(
-              ip,
-              runtime,
-              filename,
-              bytes,
-            );
-          },
-          openBrowser: (port, path) => _openBrowser(node.hostname, ip, port, path),
-        ),
-      ),
-    );
-  }
-
   Future<void> _openBrowser(String hostname, String ip, int port, String path) async {
     final page = await ref.read(localApiProvider).openBrowse(ip, port, path);
     if (!mounted) {
       return;
     }
-    final shownPath = path.trim().isEmpty
-        ? ''
-        : (path.trim().startsWith('/') ? path.trim() : '/${path.trim()}');
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => NodeBrowserPage(
-          title: '$hostname  $port$shownPath',
-          url: page,
-        ),
-      ),
-    );
+    final title = browserTitle(hostname, port, path);
+    try {
+      await _browser.open(title, page);
+    } catch (_) {
+      throw LocalApiException('打不开窗口');
+    }
   }
 
   String _errorText(Object error) {
@@ -347,6 +315,63 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
         onLogin: _login,
       );
     }
-    return NodeListPage(nodes: _nodes, onOpen: _open);
+    return NodeSplitPage(
+      nodes: _nodes,
+      detail: (node) {
+        final key = nodeKey(node.dnsName, node.hostname);
+        final ip = node.tailscaleIPs.isEmpty ? '' : node.tailscaleIPs.first;
+        return FutureBuilder<List<BrowseTarget>>(
+          future: key.isEmpty
+              ? Future.value(const <BrowseTarget>[])
+              : _history.load(key),
+          builder: (context, snapshot) {
+            return NodeDetailPage(
+              ip: ip,
+              history: snapshot.data ?? const [],
+              loader: (address) {
+                if (address.isEmpty) {
+                  return Future<NodeStatus>.error(LocalApiException('读不到状态'));
+                }
+                return ref.read(localApiProvider).nodeStatus(address);
+              },
+              pickUpgrade: () async {
+                final file = await openFile();
+                if (file == null) {
+                  return null;
+                }
+                return UpgradePick(file.name, await file.readAsBytes());
+              },
+              sendUpgrade: (runtime, filename, bytes) {
+                return ref.read(localApiProvider).uploadPackage(
+                  ip,
+                  runtime,
+                  filename,
+                  bytes,
+                );
+              },
+              openBrowser: (port, path) => _openBrowser(node.hostname, ip, port, path),
+              onRemember: (target) async {
+                if (key.isEmpty) {
+                  return;
+                }
+                await _history.remember(key, target);
+                if (mounted) {
+                  setState(() {});
+                }
+              },
+              onRemove: (target) async {
+                if (key.isEmpty) {
+                  return;
+                }
+                await _history.remove(key, target);
+                if (mounted) {
+                  setState(() {});
+                }
+              },
+            );
+          },
+        );
+      },
+    );
   }
 }
