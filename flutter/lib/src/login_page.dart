@@ -32,26 +32,55 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          const Text('MXOnePeer'),
-          TextField(
-            controller: _key,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'auth key'),
+      backgroundColor: const Color(0xFFE8E8ED),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            elevation: 2,
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'MXOnePeer',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text('先保存 auth key，或用 Tailscale 账号登录'),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _key,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'auth key'),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () => widget.onSubmit(_key.text),
+                    child: const Text('保存 auth key'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: widget.onLogin,
+                    child: const Text('用 Tailscale 账号登录'),
+                  ),
+                  if (widget.session.loginUrl.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SelectableText(widget.session.loginUrl),
+                  ],
+                  if (widget.error.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(widget.error),
+                  ],
+                ],
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () => widget.onSubmit(_key.text),
-            child: const Text('保存 auth key'),
-          ),
-          OutlinedButton(
-            onPressed: widget.onLogin,
-            child: const Text('用 Tailscale 账号登录'),
-          ),
-          if (widget.session.loginUrl.isNotEmpty) SelectableText(widget.session.loginUrl),
-          if (widget.error.isNotEmpty) Text(widget.error),
-        ],
+        ),
       ),
     );
   }

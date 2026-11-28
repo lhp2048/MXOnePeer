@@ -21,5 +21,8 @@ void main() {
     expect(find.text('用 Tailscale 账号登录'), findsOneWidget);
     expect(find.text('https://login.tailscale.com/a/example'), findsOneWidget);
     expect(find.text('auth key 必须以 tskey-auth- 开头。'), findsOneWidget);
+    expect(find.text('先保存 auth key，或用 Tailscale 账号登录'), findsOneWidget);
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor, const Color(0xFFE8E8ED));
   });
 }
