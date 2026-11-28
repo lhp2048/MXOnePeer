@@ -55,30 +55,34 @@ class _NodeSplitPageState extends State<NodeSplitPage> {
         children: [
           SizedBox(
             width: 220,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Text('节点', style: TextStyle(color: Color(0xFF8E8E93))),
-                ),
-                Expanded(
-                  child: widget.nodes.isEmpty
-                      ? const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16),
-                          child: Text('还没有节点'),
-                        )
-                      : NodeListPage(
-                          nodes: widget.nodes,
-                          selectedKey: _selectedKey,
-                          onOpen: (node) {
-                            setState(() {
-                              _selectedKey = nodeKey(node.dnsName, node.hostname);
-                            });
-                          },
-                        ),
-                ),
-              ],
+            child: ColoredBox(
+              color: const Color(0xFFF2F2F7),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: Text('节点', style: TextStyle(color: Color(0xFF8E8E93))),
+                  ),
+                  Expanded(
+                    child: widget.nodes.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 16),
+                            child: Text('还没有节点'),
+                          )
+                        : NodeListPage(
+                            nodes: widget.nodes,
+                            selectedKey: _selectedKey,
+                            onOpen: (node) {
+                              setState(() {
+                                _selectedKey =
+                                    nodeKey(node.dnsName, node.hostname);
+                              });
+                            },
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
           const VerticalDivider(width: 1),

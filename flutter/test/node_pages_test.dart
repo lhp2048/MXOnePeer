@@ -43,6 +43,13 @@ void main() {
     ));
     expect(find.text('还没有节点'), findsOneWidget);
     expect(find.text('选择一个节点'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is ColoredBox && widget.color == const Color(0xFFF2F2F7),
+      ),
+      findsWidgets,
+    );
   });
 
   testWidgets('self node shows hostname and 本机 as separate texts', (tester) async {
