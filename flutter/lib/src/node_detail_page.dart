@@ -189,7 +189,6 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
         widget.sendUpgrade != null;
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [

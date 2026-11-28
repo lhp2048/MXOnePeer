@@ -3,9 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mxonepeer_client/src/node.dart';
 import 'package:mxonepeer_client/src/node_detail_page.dart';
 import 'package:mxonepeer_client/src/node_list_page.dart';
+import 'package:mxonepeer_client/src/node_split_page.dart';
 
 void main() {
-  testWidgets('node list shows peer and detail error keeps list', (tester) async {
+  testWidgets('split keeps the list beside a failed detail', (tester) async {
     final nodes = [
       TailNode(
         hostname: 'peer',
@@ -16,40 +17,32 @@ void main() {
     ];
 
     await tester.pumpWidget(MaterialApp(
-      home: Builder(
-        builder: (context) {
-          return NodeListPage(
-            nodes: nodes,
-            onOpen: (node) {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => NodeDetailPage(
-                    ip: node.tailscaleIPs.first,
-                    loader: (_) async {
-                      throw Exception('fail');
-                    },
-                  ),
-                ),
-              );
+      home: NodeSplitPage(
+        nodes: nodes,
+        detail: (node) {
+          return NodeDetailPage(
+            ip: node.tailscaleIPs.first,
+            loader: (_) async {
+              throw Exception('fail');
             },
           );
         },
       ),
     ));
+    await tester.pumpAndSettle();
 
-    expect(find.text('peer'), findsOneWidget);
+    expect(find.text('peer'), findsWidgets);
     expect(find.text('离线'), findsOneWidget);
-    expect(find.text('100.64.0.2'), findsNothing);
-
-    await tester.tap(find.text('peer'));
-    await tester.pumpAndSettle();
-
     expect(find.text('读不到状态'), findsOneWidget);
+    expect(find.text('100.64.0.2'), findsNothing);
+  });
 
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-
-    expect(find.text('peer'), findsOneWidget);
+  testWidgets('empty split explains that there are no nodes', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: NodeSplitPage(nodes: [], detail: _unusedDetail),
+    ));
+    expect(find.text('还没有节点'), findsOneWidget);
+    expect(find.text('选择一个节点'), findsOneWidget);
   });
 
   testWidgets('self node shows hostname and 本机 as separate texts', (tester) async {
@@ -185,4 +178,8 @@ void main() {
     expect(find.text('打开网页'), findsOneWidget);
     expect(loads, 2);
   });
+}
+
+Widget _unusedDetail(TailNode node) {
+  return const SizedBox.shrink();
 }
