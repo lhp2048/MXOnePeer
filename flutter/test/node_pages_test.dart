@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mxonepeer_client/src/browse_history.dart';
+import 'package:mxonepeer_client/src/local_api.dart';
 import 'package:mxonepeer_client/src/node.dart';
 import 'package:mxonepeer_client/src/node_detail_page.dart';
 import 'package:mxonepeer_client/src/node_list_page.dart';
@@ -184,6 +186,100 @@ void main() {
     expect(find.text('go/linux/amd64'), findsOneWidget);
     expect(find.text('打开网页'), findsOneWidget);
     expect(loads, 2);
+  });
+
+  testWidgets('successful open remembers a card and a failed open does not', (tester) async {
+    final remembered = <BrowseTarget>[];
+    var fail = true;
+    await tester.pumpWidget(MaterialApp(
+      home: NodeDetailPage(
+        ip: '100.64.0.2',
+        loader: (_) async => const NodeStatus(hostname: 'peer', runtime: ''),
+        openBrowser: (_, __) async {
+          if (fail) {
+            throw LocalApiException('传不上去');
+          }
+        },
+        onRemember: (target) async {
+          remembered.add(target);
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '端口'), '80');
+    await tester.enterText(find.widgetWithText(TextField, '路径'), ' admin ');
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(remembered, isEmpty);
+    expect(find.text('传不上去'), findsOneWidget);
+
+    fail = false;
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(remembered, const [BrowseTarget(80, 'admin')]);
+  });
+
+  testWidgets('history card reopens and long press deletes only that card', (tester) async {
+    final opened = <List<Object>>[];
+    BrowseTarget? removed;
+    await tester.pumpWidget(MaterialApp(
+      home: NodeDetailPage(
+        ip: '100.64.0.2',
+        loader: (_) async => const NodeStatus(hostname: 'peer'),
+        history: const [BrowseTarget(8080, 'admin'), BrowseTarget(9, '')],
+        openBrowser: (port, path) async {
+          opened.add([port, path]);
+        },
+        onRemove: (target) async {
+          removed = target;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('8080'), findsOneWidget);
+    expect(find.text('/admin'), findsOneWidget);
+    expect(find.text('9'), findsOneWidget);
+
+    await tester.tap(find.text('/admin'));
+    await tester.pumpAndSettle();
+    expect(opened, [
+      [8080, 'admin'],
+    ]);
+
+    await tester.longPress(find.text('9'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除'), findsOneWidget);
+    await tester.tap(find.text('打开网页'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除'), findsNothing);
+    expect(opened, [
+      [8080, 'admin'],
+    ]);
+
+    await tester.longPress(find.text('9'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(removed, const BrowseTarget(9, ''));
+  });
+
+  testWidgets('a non numeric port is rejected before open', (tester) async {
+    var opened = false;
+    await tester.pumpWidget(MaterialApp(
+      home: NodeDetailPage(
+        ip: '100.64.0.2',
+        loader: (_) async => const NodeStatus(hostname: 'peer'),
+        openBrowser: (_, __) async {
+          opened = true;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '端口'), 'abc');
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.text('端口不正确'), findsOneWidget);
+    expect(opened, isFalse);
   });
 }
 

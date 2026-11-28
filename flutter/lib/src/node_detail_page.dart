@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'browse_history.dart';
 import 'node.dart';
 import 'upgrade_name.dart';
 
@@ -18,6 +19,9 @@ class NodeDetailPage extends StatefulWidget {
     this.pickUpgrade,
     this.sendUpgrade,
     this.openBrowser,
+    this.history = const [],
+    this.onRemember,
+    this.onRemove,
   });
 
   final String ip;
@@ -26,6 +30,9 @@ class NodeDetailPage extends StatefulWidget {
   final Future<void> Function(String runtime, String filename, List<int> bytes)?
       sendUpgrade;
   final Future<void> Function(int port, String path)? openBrowser;
+  final List<BrowseTarget> history;
+  final Future<void> Function(BrowseTarget target)? onRemember;
+  final Future<void> Function(BrowseTarget target)? onRemove;
 
   @override
   State<NodeDetailPage> createState() => _NodeDetailPageState();
@@ -40,6 +47,7 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
   UpgradePick? _pick;
   String? _message;
   String _browserError = '';
+  BrowseTarget? _deleting;
 
   @override
   void dispose() {
@@ -131,15 +139,29 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
       setState(() => _browserError = '端口不正确');
       return;
     }
-    setState(() => _browserError = '');
+    final path = _path.text.trim();
+    setState(() {
+      _browserError = '';
+      _deleting = null;
+    });
     try {
-      await opener(port, _path.text);
+      await opener(port, path);
+      if (!mounted) {
+        return;
+      }
+      await widget.onRemember?.call(BrowseTarget(port, path));
     } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() => _browserError = '$error');
     }
+  }
+
+  Future<void> _openSaved(BrowseTarget target) async {
+    _port.text = '${target.port}';
+    _path.text = target.path;
+    await _openBrowser();
   }
 
   Widget _group(String title, List<Widget> children) {
@@ -189,7 +211,9 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
         widget.sendUpgrade != null;
     return Scaffold(
       backgroundColor: Colors.white,
-      body: ListView(
+      body: GestureDetector(
+        onTap: () => setState(() => _deleting = null),
+        child: ListView(
         padding: const EdgeInsets.all(24),
         children: [
           _group('状态', [
@@ -232,9 +256,38 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
               const SizedBox(height: 12),
               FilledButton(onPressed: _openBrowser, child: const Text('打开')),
               if (_browserError.isNotEmpty) Text(_browserError),
+              for (final target in widget.history)
+                GestureDetector(
+                  onLongPress: () => setState(() => _deleting = target),
+                  onTap: () {
+                    if (_deleting == target) {
+                      setState(() => _deleting = null);
+                      return;
+                    }
+                    _openSaved(target);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        Text('${target.port}'),
+                        if (shownPath(target.path).isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Text(shownPath(target.path)),
+                        ],
+                        if (_deleting == target)
+                          TextButton(
+                            onPressed: () => widget.onRemove?.call(target),
+                            child: const Text('删除'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
             ]),
           ],
         ],
+        ),
       ),
     );
   }
