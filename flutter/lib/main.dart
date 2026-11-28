@@ -19,7 +19,7 @@ final localApiProvider = Provider<LocalApi>((ref) => LocalApi());
 
 ThemeData mxonepeerTheme() {
   return ThemeData(
-    colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F6E6E)),
+    colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF007AFF)),
     useMaterial3: true,
   );
 }

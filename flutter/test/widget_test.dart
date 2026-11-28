@@ -18,5 +18,9 @@ void main() {
     expect(theme.useMaterial3, isTrue);
     expect(theme.colorScheme.primary, mxonepeerTheme().colorScheme.primary);
     expect(find.text('0'), findsNothing);
+    expect(
+      mxonepeerTheme().colorScheme.primary,
+      ColorScheme.fromSeed(seedColor: const Color(0xFF007AFF)).primary,
+    );
   });
 }
