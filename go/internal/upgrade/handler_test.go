@@ -32,6 +32,9 @@ func TestHandlerRejectsMismatch(t *testing.T) {
 }
 
 func TestHandlerReplacesAndExits(t *testing.T) {
+	oldHold := ExitHold
+	ExitHold = 0
+	defer func() { ExitHold = oldHold }()
 	dir := t.TempDir()
 	program := filepath.Join(dir, "mxonepeer")
 	if err := os.WriteFile(program, []byte("old"), 0o755); err != nil {

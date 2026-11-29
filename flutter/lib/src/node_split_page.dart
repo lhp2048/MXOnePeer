@@ -111,14 +111,10 @@ class _NodeSplitPageState extends State<NodeSplitPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Text('节点', style: TextStyle(color: Color(0xFF8E8E93))),
-          ),
           Expanded(
             child: widget.nodes.isEmpty
                 ? const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
                     child: Text('还没有节点'),
                   )
                 : NodeListPage(
@@ -167,6 +163,24 @@ class _NodeSplitPageState extends State<NodeSplitPage> {
     );
   }
 
+  Widget _phoneDetail(Widget child) {
+    return ColoredBox(
+      color: Colors.white,
+      child: SafeArea(
+        child: Stack(
+          children: [
+            child,
+            IconButton(
+              tooltip: '返回',
+              onPressed: _backToList,
+              icon: const Icon(Icons.arrow_back),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final selected = _selected;
@@ -175,7 +189,7 @@ class _NodeSplitPageState extends State<NodeSplitPage> {
       final page = _showSettings && widget.settings != null
           ? _phonePage(widget.settings!)
           : _showDetail && selected != null
-              ? _phonePage(_detailOf(selected))
+              ? _phoneDetail(_detailOf(selected))
               : SafeArea(child: _list());
       return PopScope(
         canPop: !_showDetail && !_showSettings,

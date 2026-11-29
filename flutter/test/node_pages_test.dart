@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mxonepeer_client/src/browse_history.dart';
@@ -30,18 +32,48 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('节点'), findsOneWidget);
+    expect(find.text('peer'), findsOneWidget);
     expect(find.text('节点详情'), findsNothing);
 
     await tester.tap(find.text('peer'));
     await tester.pumpAndSettle();
     expect(find.text('节点详情'), findsOneWidget);
-    expect(find.text('节点'), findsNothing);
+    expect(find.text('peer'), findsNothing);
 
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
     expect(find.text('节点详情'), findsNothing);
     expect(find.text('peer'), findsOneWidget);
+  });
+
+  testWidgets('phone back and menu share a row', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.android),
+      home: NodeSplitPage(
+        nodes: const [
+          TailNode(
+            hostname: 'peer',
+            dnsName: 'peer.tailnet.ts.net',
+            tailscaleIPs: ['100.64.0.2'],
+          ),
+        ],
+        detail: (_) => NodeDetailPage(
+          ip: '100.64.0.2',
+          loader: (_) async => const NodeStatus(hostname: 'peer', online: true),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('peer'));
+    await tester.pumpAndSettle();
+    final back = tester.getCenter(find.byTooltip('返回'));
+    final menu = tester.getCenter(find.byIcon(Icons.more_horiz));
+    expect((back.dy - menu.dy).abs(), lessThan(2));
   });
 
   testWidgets('a wide phone stays on the list until a node is opened', (tester) async {
@@ -65,7 +97,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('节点'), findsOneWidget);
+    expect(find.text('peer'), findsOneWidget);
     expect(find.text('节点详情'), findsNothing);
     expect(find.text('选择一个节点'), findsNothing);
   });
@@ -79,11 +111,30 @@ void main() {
         onLogout: () async {
           loggedOut = true;
         },
+        authKeyConfigured: true,
+        authKeyMasked: 'tskey-auth-…abcd',
+        version: '26.1129.2152',
       ),
     ));
+    expect(find.text('版本 26.1129.2152'), findsOneWidget);
+    expect(find.text('Auth Key'), findsOneWidget);
+    expect(find.text('tskey-auth-…abcd'), findsOneWidget);
     await tester.tap(find.text('登出'));
     await tester.pump();
     expect(loggedOut, isTrue);
+  });
+
+  testWidgets('settings shows Tailscale account login', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: SettingsPage(
+        systemBrowser: false,
+        onChanged: (_) {},
+        onLogout: () async {},
+      ),
+    ));
+    expect(find.text('Tailscale 账号'), findsOneWidget);
+    expect(find.text('已用 Tailscale 账号登录'), findsOneWidget);
+    expect(find.text('Auth Key'), findsNothing);
   });
 
   testWidgets('split keeps the list beside a failed detail', (tester) async {
@@ -237,10 +288,26 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('本机'), findsOneWidget);
+    expect(find.text('客户端'), findsOneWidget);
     expect(
       find.text('verylonghostname-that-should-ellipsize本机'),
       findsNothing,
     );
+  });
+
+  testWidgets('peer list shows 节点 or 客户端', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: NodeListPage(
+        nodes: const [
+          TailNode(hostname: 'box', runtime: 'go/linux/amd64', online: true),
+          TailNode(hostname: 'phone', runtime: 'client/android/arm64', online: true),
+        ],
+        onOpen: (_) {},
+      ),
+    ));
+    expect(find.text('节点'), findsOneWidget);
+    expect(find.text('客户端'), findsOneWidget);
+    expect(find.text('本机'), findsNothing);
   });
 
   testWidgets('wrong upgrade filename is rejected', (tester) async {
@@ -251,6 +318,7 @@ void main() {
         loader: (_) async => const NodeStatus(
           hostname: 'peer',
           runtime: 'go/linux/amd64',
+          online: true,
         ),
         pickUpgrade: () async => UpgradePick('mxonepeer-darwin-arm64', [1]),
         sendUpgrade: (_, __, ___) async {
@@ -259,40 +327,69 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('选择文件'));
+    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('更新'));
     await tester.pumpAndSettle();
     expect(find.text('文件名不正确'), findsOneWidget);
     expect(sent, isFalse);
   });
 
-  testWidgets('valid upgrade file can be sent', (tester) async {
+  testWidgets('valid upgrade file uploads after menu', (tester) async {
     String? sentName;
     List<int>? sentBytes;
+    var opened = false;
+    final started = Completer<void>();
+    final finish = Completer<void>();
     await tester.pumpWidget(MaterialApp(
       home: NodeDetailPage(
         ip: '100.64.0.2',
         loader: (_) async => const NodeStatus(
           hostname: 'peer',
           runtime: 'go/linux/amd64',
+          online: true,
         ),
         pickUpgrade: () async => UpgradePick('mxonepeer-linux-amd64', [7]),
         sendUpgrade: (_, filename, bytes) async {
           sentName = filename;
           sentBytes = bytes;
+          started.complete();
+          await finish.future;
+        },
+        openBrowser: (_, __, ___) async {
+          opened = true;
+          return '';
         },
       ),
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('选择文件'));
+    await tester.tap(find.byIcon(Icons.more_horiz));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.text('更新'));
+    await started.future;
+    await tester.pump();
+    expect(find.text('正在上传 mxonepeer-linux-amd64'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, '打开')).onPressed,
+      isNull,
+    );
+    await tester.enterText(find.byType(TextField), '8080');
+    await tester.tap(find.text('打开'));
+    await tester.pump();
+    expect(opened, isFalse);
+    finish.complete();
     await tester.pumpAndSettle();
     expect(sentName, 'mxonepeer-linux-amd64');
     expect(sentBytes, [7]);
     expect(find.text('节点正在重启'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, '打开')).onPressed,
+      isNotNull,
+    );
   });
 
-  testWidgets('client runtime has no upgrade picker', (tester) async {
+  testWidgets('client runtime has no upgrade menu', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: NodeDetailPage(
         ip: '100.64.0.2',
@@ -305,7 +402,11 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('选择文件'), findsNothing);
+    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.pumpAndSettle();
+    expect(find.text('刷新'), findsOneWidget);
+    expect(find.text('更新'), findsNothing);
   });
 
   testWidgets('detail groups show status and refresh reloads', (tester) async {
@@ -327,15 +428,22 @@ void main() {
             runtime: 'go/linux/amd64',
           );
         },
+        pickUpgrade: () async => null,
+        sendUpgrade: (_, __, ___) async {},
         openBrowser: (_, __, ___) async => '',
       ),
     ));
     await tester.pumpAndSettle();
     expect(find.text('读不到状态'), findsOneWidget);
-    expect(find.text('选择文件'), findsNothing);
+    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
-    expect(find.text('刷新'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, '打开')).onPressed,
+      isNull,
+    );
 
+    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('刷新'));
     await tester.pumpAndSettle();
 
@@ -346,7 +454,13 @@ void main() {
     expect(find.text('离线'), findsOneWidget);
     expect(find.text('Offline'), findsOneWidget);
     expect(find.text('go/linux/amd64'), findsOneWidget);
+    expect(find.text('节点'), findsOneWidget);
     expect(find.text('打开网页'), findsOneWidget);
+    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, '打开')).onPressed,
+      isNull,
+    );
     expect(loads, 2);
   });
 
@@ -356,7 +470,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: NodeDetailPage(
         ip: '100.64.0.2',
-        loader: (_) async => const NodeStatus(hostname: 'peer', runtime: ''),
+        loader: (_) async => const NodeStatus(hostname: 'peer', runtime: '', online: true),
         openBrowser: (_, __, ___) async {
           if (fail) {
             throw LocalApiException('传不上去');
@@ -386,7 +500,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: NodeDetailPage(
         ip: '100.64.0.2',
-        loader: (_) async => const NodeStatus(hostname: 'peer'),
+        loader: (_) async => const NodeStatus(hostname: 'peer', online: true),
         history: const [BrowseTarget(8080, 'admin', title: '控制台')],
         openBrowser: (_, __, ___) async => '控制台',
         onRemember: (target) async {
@@ -411,7 +525,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: NodeDetailPage(
         ip: '100.64.0.2',
-        loader: (_) async => const NodeStatus(hostname: 'peer'),
+        loader: (_) async => const NodeStatus(hostname: 'peer', online: true),
         history: const [BrowseTarget(8080, 'admin'), BrowseTarget(9, '')],
         openBrowser: (port, path, localIPs) async {
           opened.add([port, path]);
@@ -455,7 +569,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: NodeDetailPage(
         ip: '100.64.0.2',
-        loader: (_) async => const NodeStatus(hostname: 'peer'),
+        loader: (_) async => const NodeStatus(hostname: 'peer', online: true),
         history: const [BrowseTarget(9, '', failed: true)],
         openBrowser: (_, __, ___) async {
           throw LocalApiException('打不开这个端口');
@@ -483,7 +597,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: NodeDetailPage(
         ip: '100.64.0.2',
-        loader: (_) async => const NodeStatus(hostname: 'peer'),
+        loader: (_) async => const NodeStatus(hostname: 'peer', online: true),
         openBrowser: (_, __, ___) async {
           opened = true;
           return '';

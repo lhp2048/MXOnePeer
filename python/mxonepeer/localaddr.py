@@ -5,7 +5,11 @@ import socket
 def list_ips():
     seen = set()
     out = []
-    for info in socket.getaddrinfo(socket.gethostname(), None):
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None)
+    except OSError:
+        infos = []
+    for info in infos:
         raw = info[4][0]
         if not _ok(raw) or raw in seen:
             continue

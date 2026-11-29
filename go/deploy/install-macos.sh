@@ -24,7 +24,8 @@ root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 bin="$root/dist/mxonepeer-darwin-$arch"
 if [ ! -x "$bin" ]; then
   if command -v go >/dev/null 2>&1; then
-    (cd "$root" && CGO_ENABLED=0 go build -trimpath -o "$bin" ./cmd/mxonepeer)
+    stamp=$(python3 -c 'from datetime import datetime; n=datetime.now(); print("%d.%d%02d.%02d%02d" % (n.year % 100, n.month, n.day, n.hour, n.minute))')
+    (cd "$root" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/lhp2048/MXOnePeer/go/internal/appver.Stamp=${stamp}" -o "$bin" ./cmd/mxonepeer)
   else
     echo "missing $bin; run ./go/deploy/build.sh on a machine with Go, then install again" >&2
     exit 1

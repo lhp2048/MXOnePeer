@@ -1,8 +1,10 @@
 import ipaddress
 import json
 
+from mxonepeer.appver import current as app_version
 
-def document(hostname, dns_name, ips, backend_state, runtime="", local_ips=None):
+
+def document(hostname, dns_name, ips, backend_state, runtime="", local_ips=None, version=None):
     ordered = _order_ips(ips)
     dns = dns_name[0:-1] if dns_name.endswith(".") else dns_name
     locals_ordered = _order_ips(local_ips or [])
@@ -16,10 +18,13 @@ def document(hostname, dns_name, ips, backend_state, runtime="", local_ips=None)
     }
     if runtime:
         result["runtime"] = runtime
+    ver = version if version is not None else app_version()
+    if ver:
+        result["version"] = ver
     return result
 
 
-def dumps(hostname, dns_name, ips, backend_state, runtime="", local_ips=None):
+def dumps(hostname, dns_name, ips, backend_state, runtime="", local_ips=None, version=None):
     return json.dumps(
         document(
             hostname,
@@ -28,6 +33,7 @@ def dumps(hostname, dns_name, ips, backend_state, runtime="", local_ips=None):
             backend_state,
             runtime=runtime,
             local_ips=local_ips,
+            version=version,
         ),
         ensure_ascii=False,
     ).encode("utf-8")

@@ -1,5 +1,6 @@
 import json
 
+from mxonepeer.appver import current as app_version
 from mxonepeer.hostname import read_hostname, write_hostname
 from mxonepeer.keys import write_auth_key
 
@@ -65,7 +66,7 @@ def _initialize(message):
     return {
         "protocolVersion": _agree(message),
         "capabilities": {"tools": {"listChanged": False}},
-        "serverInfo": {"name": "MXOnePeer", "version": "0.1.0"},
+        "serverInfo": {"name": "MXOnePeer", "version": app_version()},
         "instructions": INSTRUCTIONS,
     }
 

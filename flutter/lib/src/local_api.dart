@@ -16,10 +16,11 @@ class LocalApiException implements Exception {
 }
 
 class HealthCheck {
-  const HealthCheck({this.statusCode, this.name});
+  const HealthCheck({this.statusCode, this.name, this.version});
 
   final int? statusCode;
   final String? name;
+  final String? version;
 }
 
 class LocalApi {
@@ -38,7 +39,8 @@ class LocalApi {
       final response = await _send('GET', '/health');
       return HealthCheck(
         statusCode: response.statusCode,
-        name: _healthName(response.body),
+        name: _healthField(response.body, 'name'),
+        version: _healthField(response.body, 'version'),
       );
     } catch (_) {
       return const HealthCheck();
@@ -62,9 +64,11 @@ class LocalApi {
     if (raw is! List) {
       return const [];
     }
-    return raw.map((item) {
-      return TailNode.fromJson(Map<String, dynamic>.from(item as Map));
-    }).toList();
+    return pinSelfFirst(
+      raw.map((item) {
+        return TailNode.fromJson(Map<String, dynamic>.from(item as Map));
+      }).toList(),
+    );
   }
 
   Future<void> saveAuthKey(String key) async {
@@ -145,19 +149,21 @@ class LocalApi {
           'form-data',
           parameters: {'boundary': boundary},
         ),
-        timeout: const Duration(seconds: 120),
+        timeout: const Duration(seconds: 180),
       );
     } on TimeoutException {
-      throw LocalApiException('传不上去');
+      throw LocalApiException('连接中断，请刷新查看是否已更新');
     } on SocketException {
-      throw LocalApiException('传不上去');
+      throw LocalApiException('连接中断，请刷新查看是否已更新');
     } on IOException {
-      throw LocalApiException('传不上去');
+      throw LocalApiException('连接中断，请刷新查看是否已更新');
     }
     if (response.statusCode == 204) {
       return;
     }
-    if (response.statusCode == 400 || response.statusCode == 500) {
+    if (response.statusCode == 400 ||
+        response.statusCode == 500 ||
+        response.statusCode == 502) {
       throw LocalApiException(_errorField(response.body));
     }
     throw LocalApiException('传不上去');
@@ -189,11 +195,11 @@ class LocalApi {
     return Map<String, dynamic>.from(decoded as Map);
   }
 
-  String? _healthName(String body) {
+  String? _healthField(String body, String key) {
     try {
       final decoded = jsonDecode(body);
-      if (decoded is Map && decoded['name'] is String) {
-        return decoded['name'] as String;
+      if (decoded is Map && decoded[key] is String) {
+        return decoded[key] as String;
       }
     } catch (_) {}
     return null;

@@ -45,8 +45,13 @@ class StatusTests(unittest.TestCase):
             ["100.64.0.1"],
             "Running",
             local_ips=["fd12::1", "192.168.1.8", "10.0.0.3"],
+            version="",
         )
         self.assertEqual(got["localIPs"], ["192.168.1.8", "10.0.0.3", "fd12::1"])
+
+    def test_version_is_included(self):
+        got = document("mxonepeer", "", ["100.64.0.1"], "Running", version="26.1129.2146")
+        self.assertEqual(got["version"], "26.1129.2146")
 
     def test_runtime_is_absent_when_empty(self):
         raw = json.loads(dumps("mxonepeer", "", [], "Offline"))

@@ -11,7 +11,7 @@ def parse_request(header):
     return parts[0], path
 
 
-def response_for(method, path, hostname, dns_name, ips, backend_state, runtime="", local_ips=None):
+def response_for(method, path, hostname, dns_name, ips, backend_state, runtime="", local_ips=None, version=None):
     if method == "GET" and path == "/status":
         if local_ips is None:
             local_ips = list_ips()
@@ -22,6 +22,7 @@ def response_for(method, path, hostname, dns_name, ips, backend_state, runtime="
             backend_state,
             runtime=runtime,
             local_ips=local_ips,
+            version=version,
         )
         return _response(200, "OK", "application/json", body, allow=False)
     if path == "/status":

@@ -1,6 +1,7 @@
 package clientapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -39,13 +40,14 @@ func UpgradeURL(ip string) string {
 }
 
 func PostUpgrade(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), ip, runtimeID, filename string, payload []byte) (int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, UpgradeURL(ip), strings.NewReader(string(payload)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, UpgradeURL(ip), bytes.NewReader(payload))
 	if err != nil {
 		return http.StatusBadGateway, nil, ErrUpload
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("X-Mx-Runtime", runtimeID)
 	req.Header.Set("X-Mx-Filename", filename)
+	req.ContentLength = int64(len(payload))
 	client := &http.Client{
 		Transport: &http.Transport{DialContext: dial},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -54,7 +56,8 @@ func PostUpgrade(ctx context.Context, dial func(context.Context, string, string)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return http.StatusBadGateway, nil, ErrUpload
+		// A successful apply exits the remote process; the 204 often never arrives.
+		return http.StatusBadGateway, []byte("连接中断，请刷新查看是否已更新"), ErrUpload
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))

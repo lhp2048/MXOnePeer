@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lhp2048/MXOnePeer/go/internal/adminboard"
+	"github.com/lhp2048/MXOnePeer/go/internal/appver"
 	"github.com/lhp2048/MXOnePeer/go/internal/localaddr"
 	"github.com/lhp2048/MXOnePeer/go/internal/portproxy"
 	"github.com/lhp2048/MXOnePeer/go/internal/statusdoc"
@@ -149,7 +150,8 @@ func document(status *ipnstate.Status) statusdoc.Document {
 		doc = statusdoc.Build(status.Self.HostName, status.Self.DNSName, status.Self.TailscaleIPs)
 	}
 	doc.Runtime = upgrade.Current("go")
-	return statusdoc.WithLocalIPs(doc, localaddr.List())
+	doc = statusdoc.WithLocalIPs(doc, localaddr.List())
+	return statusdoc.WithVersion(doc, appver.Current())
 }
 
 func statusHandler(client *local.Client) http.Handler {

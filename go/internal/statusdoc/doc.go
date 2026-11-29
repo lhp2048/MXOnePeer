@@ -14,6 +14,7 @@ type Document struct {
 	Online       bool     `json:"online"`
 	BackendState string   `json:"backendState"`
 	Runtime      string   `json:"runtime,omitempty"`
+	Version      string   `json:"version,omitempty"`
 }
 
 func Build(hostname, dnsName string, ips []netip.Addr) Document {
@@ -44,6 +45,11 @@ func WithLocalIPs(doc Document, ips []string) Document {
 		return doc
 	}
 	doc.LocalIPs = append([]string{}, ips...)
+	return doc
+}
+
+func WithVersion(doc Document, version string) Document {
+	doc.Version = version
 	return doc
 }
 

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/lhp2048/MXOnePeer/go/internal/appver"
 	"github.com/lhp2048/MXOnePeer/go/internal/statusdoc"
 	"github.com/lhp2048/MXOnePeer/go/internal/upgrade"
 )
@@ -54,7 +55,7 @@ func Handler(source Source) http.Handler {
 				methodNotAllowed(w, http.MethodGet)
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": "mxonepeer-client", "version": "0.1.0"})
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": "mxonepeer-client", "version": appver.Current()})
 		case "/session":
 			if r.Method != http.MethodGet {
 				methodNotAllowed(w, http.MethodGet)

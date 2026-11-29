@@ -5,9 +5,12 @@ class SettingsPage extends StatelessWidget {
     super.key,
     required this.systemBrowser,
     required this.onChanged,
-    this.preferDirect = false,
+    this.preferDirect = true,
     this.onPreferDirect,
     this.onLogout,
+    this.authKeyConfigured = false,
+    this.authKeyMasked = '',
+    this.version = '',
   });
 
   final bool systemBrowser;
@@ -15,6 +18,9 @@ class SettingsPage extends StatelessWidget {
   final bool preferDirect;
   final ValueChanged<bool>? onPreferDirect;
   final Future<void> Function()? onLogout;
+  final bool authKeyConfigured;
+  final String authKeyMasked;
+  final String version;
 
   @override
   Widget build(BuildContext context) {
@@ -99,15 +105,68 @@ class SettingsPage extends StatelessWidget {
             const SizedBox(height: 20),
             const Padding(
               padding: EdgeInsets.only(left: 12, bottom: 6),
-              child: Text('账号', style: TextStyle(color: Color(0xFF8E8E93))),
+              child: Text('登录', style: TextStyle(color: Color(0xFF8E8E93))),
             ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () {
-                  onLogout!();
-                },
-                child: const Text('登出', style: TextStyle(color: Color(0xFFFF3B30))),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F5F7),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      authKeyConfigured ? 'Auth Key' : 'Tailscale 账号',
+                      style: const TextStyle(fontWeight: FontWeight.w500),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      authKeyConfigured
+                          ? (authKeyMasked.isNotEmpty
+                              ? authKeyMasked
+                              : '已用 auth key 登录')
+                          : '已用 Tailscale 账号登录',
+                      style: const TextStyle(
+                        color: Color(0xFF8E8E93),
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFFFF3B30),
+                          backgroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onPressed: () {
+                          onLogout!();
+                        },
+                        child: const Text('登出'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (version.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            const Padding(
+              padding: EdgeInsets.only(left: 12, bottom: 6),
+              child: Text('关于', style: TextStyle(color: Color(0xFF8E8E93))),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: Text(
+                '版本 $version',
+                style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 13),
               ),
             ),
           ],

@@ -3,10 +3,15 @@ package upgrade
 import (
 	"io"
 	"net/http"
+	"time"
 )
 
 const MaxBytes = 64 * 1024 * 1024
 const ExitCode = 75
+
+// ExitHold waits after a successful upgrade response so the client can read 204
+// before this process exits.
+var ExitHold = 5 * time.Second
 
 func NewHandler(runtimeID, program string, exit func(int)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +44,9 @@ func NewHandler(runtimeID, program string, exit func(int)) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
+		}
+		if ExitHold > 0 {
+			time.Sleep(ExitHold)
 		}
 		exit(ExitCode)
 	})

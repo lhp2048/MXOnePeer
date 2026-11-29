@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lhp2048/MXOnePeer/go/internal/appver"
 	"github.com/lhp2048/MXOnePeer/go/internal/clientapi"
 	"github.com/lhp2048/MXOnePeer/go/internal/localaddr"
 	"github.com/lhp2048/MXOnePeer/go/internal/portproxy"
@@ -316,11 +317,17 @@ func (l *Live) Upload(ip, runtimeID, filename string, payload []byte) (int, []by
 	if dial == nil {
 		return http.StatusBadGateway, []byte("{\"error\":\"传不上去\"}\n")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	code, body, err := clientapi.PostUpgrade(ctx, dial, ip, runtimeID, filename, payload)
 	if err != nil {
-		return http.StatusBadGateway, []byte("{\"error\":\"传不上去\"}\n")
+		text := strings.TrimSpace(string(body))
+		if text == "" {
+			text = "传不上去"
+		}
+		buf := &bytes.Buffer{}
+		_ = json.NewEncoder(buf).Encode(map[string]string{"error": text})
+		return http.StatusBadGateway, buf.Bytes()
 	}
 	if code == http.StatusNoContent {
 		return http.StatusNoContent, nil
@@ -347,6 +354,7 @@ func (l *Live) publish(ctx context.Context, client *local.Client, requested stri
 		self = clientapi.Node{Hostname: doc.Hostname, DNSName: doc.DNSName, TailscaleIPs: doc.TailscaleIPs, Self: true}
 	}
 	doc = statusdoc.WithLocalIPs(doc, localaddr.List())
+	doc = statusdoc.WithVersion(doc, appver.Current())
 	ips := clientapi.NonNil(doc.TailscaleIPs)
 	online := clientapi.SessionOnline(status.BackendState, ips)
 	self.Online = online
@@ -399,6 +407,7 @@ func tailStatus(client *local.Client) http.Handler {
 			doc.Runtime = upgrade.Current("client")
 		}
 		doc = statusdoc.WithLocalIPs(doc, localaddr.List())
+		doc = statusdoc.WithVersion(doc, appver.Current())
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(doc)
 	})

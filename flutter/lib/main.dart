@@ -11,6 +11,7 @@ import 'src/app_settings.dart';
 import 'src/browse_history.dart';
 import 'src/browse_probe.dart';
 import 'src/browser_window.dart';
+import 'src/connecting_page.dart';
 import 'src/direct_probe.dart';
 import 'src/engine.dart';
 import 'src/ios_host.dart';
@@ -79,6 +80,9 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
   String _androidHostname = '';
   String _iosHostname = '';
   AppSettings _settings = const AppSettings();
+  String _appVersion = '';
+  final Map<String, String> _runtimes = {};
+  bool _enriching = false;
   final BrowserWindow _browser = BrowserWindow.platform;
 
   @override
@@ -152,11 +156,13 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
         break;
     }
     final settings = await _settingsStore.load();
+    final readyHealth = await api.checkHealth();
     if (!mounted) {
       return;
     }
     setState(() {
       _settings = settings;
+      _appVersion = readyHealth.version ?? '';
       _ready = true;
     });
     await _refresh();
@@ -327,12 +333,74 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
       _session = session;
       if (!session.online) {
         _nodes = const [];
+        _runtimes.clear();
       } else if (nodes != null) {
-        _nodes = nodes;
+        _nodes = _withRuntimes(nodes);
       }
     });
     if (wasOnline && !session.online) {
       Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+    if (session.online && nodes != null) {
+      unawaited(_enrichRuntimes(nodes));
+    }
+  }
+
+  List<TailNode> _withRuntimes(List<TailNode> nodes) {
+    return [
+      for (final node in nodes)
+        node.copyWith(runtime: _runtimeFor(node)),
+    ];
+  }
+
+  String _runtimeFor(TailNode node) {
+    final key = nodeKey(node.dnsName, node.hostname);
+    final cached = _runtimes[key] ?? '';
+    if (cached.isNotEmpty) {
+      return cached;
+    }
+    if (node.runtime.isNotEmpty) {
+      return node.runtime;
+    }
+    if (node.self) {
+      return 'client/local';
+    }
+    return '';
+  }
+
+  Future<void> _enrichRuntimes(List<TailNode> nodes) async {
+    if (_enriching) {
+      return;
+    }
+    _enriching = true;
+    try {
+      final api = ref.read(localApiProvider);
+      var changed = false;
+      for (final node in nodes) {
+        if (!node.online || node.tailscaleIPs.isEmpty) {
+          continue;
+        }
+        final key = nodeKey(node.dnsName, node.hostname);
+        if (_runtimes.containsKey(key)) {
+          continue;
+        }
+        try {
+          final status = await api.nodeStatus(node.tailscaleIPs.first);
+          if (status.runtime.isEmpty) {
+            continue;
+          }
+          _runtimes[key] = status.runtime;
+          changed = true;
+        } catch (_) {}
+      }
+      if (!changed || !mounted) {
+        return;
+      }
+      setState(() {
+        _nodes = _withRuntimes(_nodes);
+      });
+    } finally {
+      _enriching = false;
     }
   }
 
@@ -431,6 +499,9 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
     }
     final error = _submitError.isNotEmpty ? _submitError : _session.loginError;
     if (!_session.online) {
+      if (sessionConnecting(_session, error)) {
+        return ConnectingPage(session: _session);
+      }
       return LoginPage(
         session: _session,
         error: error,
@@ -460,6 +531,9 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
           await _settingsStore.save(next);
         },
         onLogout: _logout,
+        authKeyConfigured: _session.authKeyConfigured,
+        authKeyMasked: _session.authKeyMasked,
+        version: _appVersion,
       ),
       detail: (node) {
         final key = nodeKey(node.dnsName, node.hostname);

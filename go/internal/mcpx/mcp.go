@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/lhp2048/MXOnePeer/go/internal/adminboard"
+	"github.com/lhp2048/MXOnePeer/go/internal/appver"
 	"github.com/lhp2048/MXOnePeer/go/internal/store"
 )
 
@@ -73,7 +74,7 @@ func dispatch(method string, message map[string]any, board *adminboard.Board, st
 		return map[string]any{
 			"protocolVersion": agree(message),
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": "MXOnePeer", "version": "0.1.0"},
+			"serverInfo":      map[string]any{"name": "MXOnePeer", "version": appver.Current()},
 			"instructions":    "MXOnePeer 的本机登录控制。status 查看节点。set_hostname 保存节点名称。set_auth_key 保存 auth key。start_login 开始账号登录。",
 		}, nil
 	case "ping", "logging/setLevel":

@@ -53,10 +53,15 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 set(MX_CLIENT_EXE "${CMAKE_BINARY_DIR}/mxonepeer-client.exe")
+execute_process(
+  COMMAND python3 -c "from datetime import datetime; n=datetime.now(); print('%d.%d%02d.%02d%02d' % (n.year % 100, n.month, n.day, n.hour, n.minute))"
+  OUTPUT_VARIABLE MX_APPVER
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+)
 add_custom_command(
   OUTPUT "${MX_CLIENT_EXE}"
   COMMAND ${CMAKE_COMMAND} -E env "CGO_ENABLED=0" "GOPROXY=https://goproxy.cn,direct"
-          go build -trimpath "-ldflags=-s -w" -o "${MX_CLIENT_EXE}" ./cmd/mxonepeer-client
+          go build -trimpath "-ldflags=-s -w -X github.com/lhp2048/MXOnePeer/go/internal/appver.Stamp=${MX_APPVER}" -o "${MX_CLIENT_EXE}" ./cmd/mxonepeer-client
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../go"
   COMMENT "build windows mxonepeer-client"
   VERBATIM

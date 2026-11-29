@@ -151,6 +151,7 @@ async def _handle(dev, stream):
         except (ConnectionError, OSError):
             pass
     if should_exit:
+        await asyncio.sleep(2)
         sys.exit(EXIT_CODE)
 
 

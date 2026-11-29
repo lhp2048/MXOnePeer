@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 class AppSettings {
-  const AppSettings({this.systemBrowser = false, this.preferDirect = false});
+  const AppSettings({this.systemBrowser = false, this.preferDirect = true});
 
   final bool systemBrowser;
   final bool preferDirect;
@@ -21,7 +21,9 @@ class FileAppSettings {
       }
       return AppSettings(
         systemBrowser: decoded['systemBrowser'] == true,
-        preferDirect: decoded['preferDirect'] == true,
+        preferDirect: decoded.containsKey('preferDirect')
+            ? decoded['preferDirect'] == true
+            : true,
       );
     } catch (_) {
       return const AppSettings();
