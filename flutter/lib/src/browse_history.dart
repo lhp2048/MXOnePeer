@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 class BrowseTarget {
-  const BrowseTarget(this.port, this.path);
+  const BrowseTarget(this.port, this.path, {this.failed = false, this.title = ''});
 
   final int port;
   final String path;
+  final bool failed;
+  final String title;
 
   @override
   bool operator ==(Object other) {
@@ -25,6 +27,32 @@ String shownPath(String path) {
     return trimmed;
   }
   return '/$trimmed';
+}
+
+String browseAddressLabel(BrowseTarget target) {
+  final path = shownPath(target.path);
+  if (path.isEmpty) {
+    return '${target.port}';
+  }
+  return '${target.port}$path';
+}
+
+BrowseTarget? parseBrowseAddress(String raw) {
+  var text = raw.trim();
+  if (text.startsWith(':')) {
+    text = text.substring(1).trim();
+  }
+  if (text.isEmpty) {
+    return null;
+  }
+  final slash = text.indexOf('/');
+  final portText = (slash < 0 ? text : text.substring(0, slash)).trim();
+  final path = slash < 0 ? '' : text.substring(slash + 1).trim();
+  final port = int.tryParse(portText);
+  if (port == null) {
+    return null;
+  }
+  return BrowseTarget(port, path);
 }
 
 abstract class BrowseHistory {
@@ -99,7 +127,13 @@ class FileBrowseHistory implements BrowseHistory {
           if (port is! int || path is! String) {
             continue;
           }
-          entries.add(BrowseTarget(port, path));
+          final title = item['title'];
+          entries.add(BrowseTarget(
+            port,
+            path,
+            failed: item['failed'] == true,
+            title: title is String ? title : '',
+          ));
         }
         parsed[key] = entries;
       });
@@ -113,9 +147,16 @@ class FileBrowseHistory implements BrowseHistory {
     try {
       final nodes = <String, List<Map<String, Object>>>{};
       _nodes!.forEach((key, value) {
-        nodes[key] = value
-            .map((entry) => {'port': entry.port, 'path': entry.path})
-            .toList();
+        nodes[key] = value.map((entry) {
+          final item = <String, Object>{'port': entry.port, 'path': entry.path};
+          if (entry.failed) {
+            item['failed'] = true;
+          }
+          if (entry.title.isNotEmpty) {
+            item['title'] = entry.title;
+          }
+          return item;
+        }).toList();
       });
       final encoded = jsonEncode({'version': 1, 'nodes': nodes});
       final tmp = File('${file.path}.tmp');

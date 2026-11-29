@@ -16,4 +16,16 @@ void main() {
     expect(browserTitle('peer', 80, 'admin'), 'peer  80/admin');
     expect(browserTitle('peer', 80, '  '), 'peer  80');
   });
+
+  test('system browser receives the local proxy url', () async {
+    String? url;
+    final window = BrowserWindow(
+      (_, __) async {},
+      openSystem: (nextUrl) async {
+        url = nextUrl;
+      },
+    );
+    await window.openSystem('http://127.0.0.1:41000/admin');
+    expect(url, 'http://127.0.0.1:41000/admin');
+  });
 }

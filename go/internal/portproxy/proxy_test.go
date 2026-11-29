@@ -121,3 +121,59 @@ func TestLocalOpenUsesDial(t *testing.T) {
 		t.Fatalf("status %d body %q", resp.StatusCode, body)
 	}
 }
+
+func TestLocalRewritesMediaURLAndLeavesVideoBody(t *testing.T) {
+	stream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		io.WriteString(w, "http://127.0.0.1:9/raw")
+	}))
+	defer stream.Close()
+	streamPort := stream.Listener.Addr().(*net.TCPAddr).Port
+	var pagePort int
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, `<video src="http://127.0.0.1:`+strconv.Itoa(streamPort)+`/live.mp4"></video>`)
+	}))
+	defer page.Close()
+	pagePort = page.Listener.Addr().(*net.TCPAddr).Port
+	remote := httptest.NewServer(Handler())
+	defer remote.Close()
+	local := NewLocal(func() Dial {
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return net.Dial("tcp", remote.Listener.Addr().String())
+		}
+	})
+	addr, err := local.Open("100.64.0.2", pagePort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get("http://" + addr + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	html := string(body)
+	if resp.StatusCode != http.StatusOK || strings.Contains(html, "127.0.0.1:"+strconv.Itoa(streamPort)) {
+		t.Fatalf("status %d body %s", resp.StatusCode, html)
+	}
+	videoURL := "http://" + addrFor(html, "/live.mp4")
+	video, err := http.Get(videoURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer video.Body.Close()
+	got, _ := io.ReadAll(video.Body)
+	if video.StatusCode != http.StatusOK || string(got) != "http://127.0.0.1:9/raw" {
+		t.Fatalf("video %d %q from %s", video.StatusCode, got, videoURL)
+	}
+}
+
+func addrFor(html, path string) string {
+	i := strings.Index(html, "http://")
+	j := strings.Index(html, path)
+	if i < 0 || j < i {
+		return ""
+	}
+	return strings.TrimPrefix(html[i:j], "http://")
+}

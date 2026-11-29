@@ -29,7 +29,7 @@ class NodeDetailPage extends StatefulWidget {
   final Future<UpgradePick?> Function()? pickUpgrade;
   final Future<void> Function(String runtime, String filename, List<int> bytes)?
       sendUpgrade;
-  final Future<void> Function(int port, String path)? openBrowser;
+  final Future<String> Function(int port, String path)? openBrowser;
   final List<BrowseTarget> history;
   final Future<void> Function(BrowseTarget target)? onRemember;
   final Future<void> Function(BrowseTarget target)? onRemove;
@@ -39,8 +39,7 @@ class NodeDetailPage extends StatefulWidget {
 }
 
 class _NodeDetailPageState extends State<NodeDetailPage> {
-  final TextEditingController _port = TextEditingController();
-  final TextEditingController _path = TextEditingController();
+  final TextEditingController _address = TextEditingController();
   NodeStatus? _status;
   bool _failed = false;
   bool _sending = false;
@@ -51,8 +50,7 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
 
   @override
   void dispose() {
-    _port.dispose();
-    _path.dispose();
+    _address.dispose();
     super.dispose();
   }
 
@@ -134,33 +132,40 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
     if (opener == null) {
       return;
     }
-    final port = int.tryParse(_port.text.trim());
-    if (port == null) {
+    final parsed = parseBrowseAddress(_address.text);
+    if (parsed == null) {
       setState(() => _browserError = '端口不正确');
       return;
     }
-    final path = _path.text.trim();
+    final port = parsed.port;
+    final path = parsed.path;
     setState(() {
       _browserError = '';
       _deleting = null;
     });
     try {
-      await opener(port, path);
+      final title = await opener(port, path);
       if (!mounted) {
         return;
       }
-      await widget.onRemember?.call(BrowseTarget(port, path));
+      await widget.onRemember?.call(BrowseTarget(port, path, title: title));
     } catch (error) {
       if (!mounted) {
         return;
       }
-      setState(() => _browserError = '$error');
+      final message = '$error';
+      if (message.contains('打不开这个端口')) {
+        await widget.onRemember?.call(BrowseTarget(port, path, failed: true));
+      }
+      if (!mounted) {
+        return;
+      }
+      setState(() => _browserError = message);
     }
   }
 
   Future<void> _openSaved(BrowseTarget target) async {
-    _port.text = '${target.port}';
-    _path.text = target.path;
+    _address.text = browseAddressLabel(target);
     await _openBrowser();
   }
 
@@ -232,58 +237,173 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
           if (canUpgrade) ...[
             const SizedBox(height: 16),
             _group('更换程序', [
-              FilledButton(onPressed: _pickFile, child: const Text('选择文件')),
-              FilledButton(
-                onPressed: _pick == null || _sending ? null : _send,
-                child: const Text('发送'),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.upload_file,
+                        size: 18,
+                        color: _pick == null ? const Color(0xFF8E8E93) : const Color(0xFF007AFF),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _pick?.name ?? '选择要上传的程序',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _pick == null ? const Color(0xFF8E8E93) : const Color(0xFF1C1C1E),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              if (_pick != null) Text(_pick!.name),
-              if (_message != null) Text(_message!),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  OutlinedButton(onPressed: _pickFile, child: const Text('选择文件')),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _pick == null || _sending ? null : _send,
+                    child: Text(_sending ? '发送中' : '发送'),
+                  ),
+                ],
+              ),
+              if (_message != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _message!,
+                  style: TextStyle(
+                    color: _message == '节点正在重启' ? const Color(0xFF34C759) : const Color(0xFFFF3B30),
+                  ),
+                ),
+              ],
             ]),
           ],
           if (widget.openBrowser != null) ...[
             const SizedBox(height: 16),
             _group('打开网页', [
-              TextField(
-                controller: _port,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '端口'),
-              ),
-              TextField(
-                controller: _path,
-                decoration: const InputDecoration(labelText: '路径'),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(onPressed: _openBrowser, child: const Text('打开')),
-              if (_browserError.isNotEmpty) Text(_browserError),
-              for (final target in widget.history)
-                GestureDetector(
-                  onLongPress: () => setState(() => _deleting = target),
-                  onTap: () {
-                    if (_deleting == target) {
-                      setState(() => _deleting = null);
-                      return;
-                    }
-                    _openSaved(target);
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Row(
-                      children: [
-                        Text('${target.port}'),
-                        if (shownPath(target.path).isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          Text(shownPath(target.path)),
-                        ],
-                        if (_deleting == target)
-                          TextButton(
-                            onPressed: () => widget.onRemove?.call(target),
-                            child: const Text('删除'),
-                          ),
-                      ],
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _address,
+                      textInputAction: TextInputAction.go,
+                      onSubmitted: (_) => _openBrowser(),
+                      decoration: InputDecoration(
+                        hintText: '8080/路径',
+                        filled: true,
+                        fillColor: Colors.white,
+                        prefixIcon: const Icon(Icons.language, size: 18),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  FilledButton(onPressed: _openBrowser, child: const Text('打开')),
+                ],
+              ),
+              if (_browserError.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(_browserError),
+              ],
+              if (widget.history.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final target in widget.history)
+                      GestureDetector(
+                        onLongPress: () => setState(() => _deleting = target),
+                        onTap: () {
+                          if (_deleting == target) {
+                            setState(() => _deleting = null);
+                            return;
+                          }
+                          _openSaved(target);
+                        },
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 220),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: target.failed ? const Color(0xFFFFF1F0) : Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: target.failed ? const Color(0xFFFF3B30) : const Color(0xFFE5E5EA),
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x14000000),
+                                  blurRadius: 8,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    target.failed ? Icons.error_outline : Icons.language,
+                                    size: 16,
+                                    color: target.failed ? const Color(0xFFFF3B30) : const Color(0xFF8E8E93),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          !target.failed && target.title.isNotEmpty
+                                              ? target.title
+                                              : browseAddressLabel(target),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        if (!target.failed && target.title.isNotEmpty)
+                                          Text(
+                                            browseAddressLabel(target),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 12),
+                                          ),
+                                        if (target.failed)
+                                          const Text(
+                                            '打不开',
+                                            style: TextStyle(color: Color(0xFFFF3B30), fontSize: 12),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (_deleting == target)
+                                    TextButton(
+                                      onPressed: () => widget.onRemove?.call(target),
+                                      child: const Text('删除'),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
+              ],
             ]),
           ],
         ],

@@ -6,7 +6,9 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'src/app_settings.dart';
 import 'src/browse_history.dart';
+import 'src/browse_probe.dart';
 import 'src/browser_window.dart';
 import 'src/engine.dart';
 import 'src/local_api.dart';
@@ -16,6 +18,7 @@ import 'src/node_detail_page.dart';
 import 'src/node_key.dart';
 import 'src/node_split_page.dart';
 import 'src/session.dart';
+import 'src/settings_page.dart';
 
 final localApiProvider = Provider<LocalApi>((ref) => LocalApi());
 
@@ -69,6 +72,10 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
   final BrowseHistory _history = FileBrowseHistory(
     File('${clientStateDir()}/browse-history.json'),
   );
+  final FileAppSettings _settingsStore = FileAppSettings(
+    File('${clientStateDir()}/settings.json'),
+  );
+  AppSettings _settings = const AppSettings();
   final BrowserWindow _browser = BrowserWindow.platform;
 
   @override
@@ -131,7 +138,14 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
         }
         break;
     }
-    setState(() => _ready = true);
+    final settings = await _settingsStore.load();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _settings = settings;
+      _ready = true;
+    });
     await _refresh();
     if (!mounted) {
       return;
@@ -278,17 +292,26 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
     }
   }
 
-  Future<void> _openBrowser(String hostname, String ip, int port, String path) async {
+  Future<String> _openBrowser(String hostname, String ip, int port, String path) async {
     final page = await ref.read(localApiProvider).openBrowse(ip, port, path);
     if (!mounted) {
-      return;
+      return '';
     }
     final title = browserTitle(hostname, port, path);
     try {
-      await _browser.open(title, page);
+      if (_settings.systemBrowser) {
+        await _browser.openSystem(page);
+      } else {
+        await _browser.open(title, page);
+      }
     } catch (_) {
       throw LocalApiException('打不开窗口');
     }
+    final looked = await browsePage(page);
+    if (looked.refused) {
+      throw LocalApiException('打不开这个端口');
+    }
+    return looked.title;
   }
 
   String _errorText(Object error) {
@@ -317,6 +340,14 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
     }
     return NodeSplitPage(
       nodes: _nodes,
+      settings: SettingsPage(
+        systemBrowser: _settings.systemBrowser,
+        onChanged: (value) async {
+          final next = AppSettings(systemBrowser: value);
+          setState(() => _settings = next);
+          await _settingsStore.save(next);
+        },
+      ),
       detail: (node) {
         final key = nodeKey(node.dnsName, node.hostname);
         final ip = node.tailscaleIPs.isEmpty ? '' : node.tailscaleIPs.first;

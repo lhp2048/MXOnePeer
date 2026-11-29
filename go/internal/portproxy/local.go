@@ -34,7 +34,7 @@ func (l *Local) Open(ip string, port int) (string, error) {
 		return "", err
 	}
 	server := &http.Server{
-		Handler:           forward(ip, port, l.dial),
+		Handler:           l.forward(ip, port),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() { _ = server.Serve(ln) }()
@@ -43,18 +43,24 @@ func (l *Local) Open(ip string, port int) (string, error) {
 	return addr, nil
 }
 
-func forward(ip string, port int, dial func() Dial) http.Handler {
+func (l *Local) forward(ip string, port int) http.Handler {
 	target := net.JoinHostPort(ip, strconv.Itoa(ProxyPort))
+	open := l.opener(ip)
 	return &httputil.ReverseProxy{
+		FlushInterval: -1,
 		Director: func(req *http.Request) {
+			req.Header.Del("Accept-Encoding")
 			req.URL.Scheme = "http"
 			req.URL.Host = target
 			req.Header.Set(Header, strconv.Itoa(port))
 		},
+		ModifyResponse: func(resp *http.Response) error {
+			return rewriteResponse(resp, open)
+		},
 		Transport: &http.Transport{
 			Proxy: nil,
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				dialer := dial()
+				dialer := l.dial()
 				if dialer == nil {
 					return nil, ErrBadPort
 				}
@@ -66,5 +72,18 @@ func forward(ip string, port int, dial func() Dial) http.Handler {
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			http.Error(w, "打不开这个端口\n", http.StatusBadGateway)
 		},
+	}
+}
+
+func (l *Local) opener(ip string) func(port int) (string, bool) {
+	return func(port int) (string, bool) {
+		if CheckPort(port) != nil {
+			return "", false
+		}
+		addr, err := l.Open(ip, port)
+		if err != nil || addr == "" {
+			return "", false
+		}
+		return addr, true
 	}
 }

@@ -71,6 +71,7 @@ func PageURL(hostport, rawPath string) (string, error) {
 
 func Handler() http.Handler {
 	proxy := &httputil.ReverseProxy{
+		FlushInterval: -1,
 		Director: func(req *http.Request) {
 			port := req.Header.Get(Header)
 			req.Header.Del(Header)

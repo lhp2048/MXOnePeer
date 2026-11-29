@@ -10,6 +10,15 @@ void main() {
     expect(shownPath('/admin'), '/admin');
   });
 
+  test('one address field splits into port and path', () {
+    expect(parseBrowseAddress(' 80/ admin '), const BrowseTarget(80, 'admin'));
+    expect(parseBrowseAddress('8080'), const BrowseTarget(8080, ''));
+    expect(parseBrowseAddress(':9/a'), const BrowseTarget(9, 'a'));
+    expect(parseBrowseAddress('abc'), isNull);
+    expect(browseAddressLabel(const BrowseTarget(8080, 'admin')), '8080/admin');
+    expect(browseAddressLabel(const BrowseTarget(9, '')), '9');
+  });
+
   test('memory history dedupes and moves the latest to the front', () async {
     final history = MemoryBrowseHistory();
     expect(await history.remember('host.tail.net', const BrowseTarget(80, 'admin')), isTrue);
@@ -19,6 +28,10 @@ void main() {
       BrowseTarget(80, 'admin'),
       BrowseTarget(443, ''),
     ]);
+    expect(await history.remember('host.tail.net', const BrowseTarget(80, 'admin', failed: true)), isTrue);
+    expect((await history.load('host.tail.net')).first.failed, isTrue);
+    expect(await history.remember('host.tail.net', const BrowseTarget(80, 'admin')), isTrue);
+    expect((await history.load('host.tail.net')).first.failed, isFalse);
     expect(await history.remove('host.tail.net', const BrowseTarget(80, 'admin')), isTrue);
     expect(await history.load('host.tail.net'), const [BrowseTarget(443, '')]);
   });
@@ -29,13 +42,23 @@ void main() {
     final history = FileBrowseHistory(file);
     expect(await history.remember('host.tail.net', const BrowseTarget(8080, 'admin')), isTrue);
     expect(await history.remember('host.tail.net', const BrowseTarget(8080, 'admin')), isTrue);
-    expect(await history.remember('host.tail.net', const BrowseTarget(9, '')), isTrue);
+    expect(await history.remember('host.tail.net', const BrowseTarget(9, '', failed: true)), isTrue);
 
     final again = FileBrowseHistory(file);
-    expect(await again.load('host.tail.net'), const [
+    final saved = await again.load('host.tail.net');
+    expect(saved, const [
       BrowseTarget(9, ''),
       BrowseTarget(8080, 'admin'),
     ]);
+    expect(saved.first.failed, isTrue);
+    expect(saved.last.failed, isFalse);
+
+    expect(
+      await again.remember('host.tail.net', const BrowseTarget(443, '', title: '控制台')),
+      isTrue,
+    );
+    final titled = await FileBrowseHistory(file).load('host.tail.net');
+    expect(titled.first.title, '控制台');
     final mode = (await file.stat()).mode & 0x1ff;
     expect(mode, 0x180);
     expect(File('${file.path}.tmp').existsSync(), isFalse);

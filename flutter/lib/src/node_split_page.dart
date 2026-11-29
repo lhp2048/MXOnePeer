@@ -9,10 +9,12 @@ class NodeSplitPage extends StatefulWidget {
     super.key,
     required this.nodes,
     required this.detail,
+    this.settings,
   });
 
   final List<TailNode> nodes;
   final Widget Function(TailNode node) detail;
+  final Widget? settings;
 
   @override
   State<NodeSplitPage> createState() => _NodeSplitPageState();
@@ -20,6 +22,7 @@ class NodeSplitPage extends StatefulWidget {
 
 class _NodeSplitPageState extends State<NodeSplitPage> {
   String? _selectedKey;
+  bool _showSettings = false;
 
   @override
   void initState() {
@@ -75,19 +78,35 @@ class _NodeSplitPageState extends State<NodeSplitPage> {
                             selectedKey: _selectedKey,
                             onOpen: (node) {
                               setState(() {
+                                _showSettings = false;
                                 _selectedKey =
                                     nodeKey(node.dnsName, node.hostname);
                               });
                             },
                           ),
                   ),
+                  if (widget.settings != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+                      child: Material(
+                        color: _showSettings ? Colors.white : const Color(0xFFF2F2F7),
+                        borderRadius: BorderRadius.circular(8),
+                        child: ListTile(
+                          leading: const Icon(Icons.settings, size: 18, color: Color(0xFF8E8E93)),
+                          title: const Text('设置'),
+                          onTap: () => setState(() => _showSettings = true),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
           ),
           const VerticalDivider(width: 1),
           Expanded(
-            child: selected == null
+            child: _showSettings && widget.settings != null
+                ? widget.settings!
+                : selected == null
                 ? const Center(child: Text('选择一个节点'))
                 : KeyedSubtree(
                     key: ValueKey<String>(
