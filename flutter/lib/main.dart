@@ -6,11 +6,14 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'src/android_host.dart';
 import 'src/app_settings.dart';
 import 'src/browse_history.dart';
 import 'src/browse_probe.dart';
 import 'src/browser_window.dart';
+import 'src/direct_probe.dart';
 import 'src/engine.dart';
+import 'src/ios_host.dart';
 import 'src/local_api.dart';
 import 'src/login_page.dart';
 import 'src/node.dart';
@@ -69,12 +72,12 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
   bool _refreshing = false;
   bool _refreshAgain = false;
   bool _exitRequested = false;
-  final BrowseHistory _history = FileBrowseHistory(
-    File('${clientStateDir()}/browse-history.json'),
-  );
-  final FileAppSettings _settingsStore = FileAppSettings(
-    File('${clientStateDir()}/settings.json'),
-  );
+  late final BrowseHistory _history;
+  late final FileAppSettings _settingsStore;
+  String _stateDir = '';
+  String _androidEngine = '';
+  String _androidHostname = '';
+  String _iosHostname = '';
   AppSettings _settings = const AppSettings();
   final BrowserWindow _browser = BrowserWindow.platform;
 
@@ -92,6 +95,9 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
     if (owned != null) {
       owned.kill();
     }
+    if (Platform.isAndroid) {
+      await AndroidHost.platform.stop();
+    }
     return AppExitResponse.exit;
   }
 
@@ -103,6 +109,13 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
   }
 
   Future<void> _boot() async {
+    final stateDir = await _prepareHost();
+    if (!mounted || stateDir == null) {
+      return;
+    }
+    _stateDir = stateDir;
+    _history = FileBrowseHistory(File('$stateDir/browse-history.json'));
+    _settingsStore = FileAppSettings(File('$stateDir/settings.json'));
     final api = ref.read(localApiProvider);
     final health = await api.checkHealth();
     if (!mounted) {
@@ -155,22 +168,81 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
     });
   }
 
+  Future<String?> _prepareHost() async {
+    if (Platform.isAndroid) {
+      try {
+        final paths = await AndroidHost.platform.paths();
+        _androidEngine = paths.engine;
+        _androidHostname = paths.hostname;
+        await AndroidHost.platform.keepAlive();
+        return paths.stateDir;
+      } catch (_) {
+        if (mounted) {
+          setState(() => _blockMessage = '引擎没有启动');
+        }
+        return null;
+      }
+    }
+    if (Platform.isIOS) {
+      try {
+        final paths = await IosHost.platform.paths();
+        _iosHostname = paths.hostname;
+        return paths.stateDir;
+      } catch (_) {
+        if (mounted) {
+          setState(() => _blockMessage = '引擎没有启动');
+        }
+        return null;
+      }
+    }
+    return clientStateDir();
+  }
+
   Future<bool> _spawnOwnedEngine() async {
-    String machine;
-    try {
-      machine = await readUnameMachine();
-    } catch (_) {
+    String? binary;
+    String hostname;
+    if (Platform.isIOS) {
+      try {
+        await IosHost.platform.start(_stateDir, _iosHostname);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    if (Platform.isWindows) {
+      binary = await findEngineBinary(
+        windowsArch(Platform.environment['PROCESSOR_ARCHITECTURE'] ?? ''),
+      );
+      hostname = Platform.environment['COMPUTERNAME'] ?? 'mxonepeer-win';
+    } else if (Platform.isAndroid) {
+      binary = _androidEngine;
+      hostname = _androidHostname;
+    } else if (Platform.isLinux) {
+      String machine;
+      try {
+        machine = await readUnameMachine();
+      } catch (_) {
+        return false;
+      }
+      binary = await findEngineBinary(engineArch(machine));
+      hostname = await readLinuxHostname();
+    } else {
+      String machine;
+      try {
+        machine = await readUnameMachine();
+      } catch (_) {
+        return false;
+      }
+      binary = await findEngineBinary(engineArch(machine));
+      hostname = await readComputerName();
+    }
+    if (binary == null || !await File(binary).exists()) {
       return false;
     }
-    final binary = await findEngineBinary(engineArch(machine));
-    if (binary == null) {
-      return false;
-    }
-    final hostname = await readComputerName();
     try {
       final process = await startEngineProcess(
         binary: binary,
-        stateDir: clientStateDir(),
+        stateDir: _stateDir,
         hostname: hostname,
       );
       _owned = process;
@@ -280,6 +352,24 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
     }
   }
 
+  Future<void> _logout() async {
+    try {
+      await ref.read(localApiProvider).logout();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _submitError = '');
+      await _refresh();
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_errorText(error))),
+      );
+    }
+  }
+
   Future<void> _login() async {
     try {
       await ref.read(localApiProvider).startLogin();
@@ -292,8 +382,18 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
     }
   }
 
-  Future<String> _openBrowser(String hostname, String ip, int port, String path) async {
-    final page = await ref.read(localApiProvider).openBrowse(ip, port, path);
+  Future<String> _openBrowser(
+    String hostname,
+    String ip,
+    int port,
+    String path,
+    List<String> localIPs,
+  ) async {
+    var via = '';
+    if (_settings.preferDirect && localIPs.isNotEmpty) {
+      via = await probeDirect(localIPs) ?? '';
+    }
+    final page = await ref.read(localApiProvider).openBrowse(ip, port, path, via: via);
     if (!mounted) {
       return '';
     }
@@ -343,10 +443,23 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
       settings: SettingsPage(
         systemBrowser: _settings.systemBrowser,
         onChanged: (value) async {
-          final next = AppSettings(systemBrowser: value);
+          final next = AppSettings(
+            systemBrowser: value,
+            preferDirect: _settings.preferDirect,
+          );
           setState(() => _settings = next);
           await _settingsStore.save(next);
         },
+        preferDirect: _settings.preferDirect,
+        onPreferDirect: (value) async {
+          final next = AppSettings(
+            systemBrowser: _settings.systemBrowser,
+            preferDirect: value,
+          );
+          setState(() => _settings = next);
+          await _settingsStore.save(next);
+        },
+        onLogout: _logout,
       ),
       detail: (node) {
         final key = nodeKey(node.dnsName, node.hostname);
@@ -380,7 +493,8 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
                   bytes,
                 );
               },
-              openBrowser: (port, path) => _openBrowser(node.hostname, ip, port, path),
+              openBrowser: (port, path, localIPs) =>
+                  _openBrowser(node.hostname, ip, port, path, localIPs),
               onRemember: (target) async {
                 if (key.isEmpty) {
                   return;

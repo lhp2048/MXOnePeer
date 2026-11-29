@@ -12,8 +12,9 @@ import (
 )
 
 type fakeSource struct {
-	saved string
-	login bool
+	saved  string
+	login  bool
+	logout bool
 }
 
 func (f *fakeSource) Snapshot() Snapshot {
@@ -49,6 +50,12 @@ func (f *fakeSource) SaveAuthKey(key string) error {
 
 func (f *fakeSource) StartLogin() { f.login = true }
 
+func (f *fakeSource) Logout() error {
+	f.logout = true
+	f.saved = ""
+	return nil
+}
+
 func (f *fakeSource) FetchStatus(ip string) (int, []byte) {
 	if ip == "100.64.0.2" {
 		return 200, []byte(`{"hostname":"peer","dnsName":"peer.tailnet.ts.net","tailscaleIPs":["100.64.0.2"],"online":false,"backendState":"Offline"}`)
@@ -78,6 +85,11 @@ func TestClientAPI(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/login", nil))
 	if rec.Code != 204 || !source.login {
 		t.Fatal("login")
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/logout", nil))
+	if rec.Code != 204 || !source.logout || source.saved != "" {
+		t.Fatal("logout")
 	}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nodes", nil))
@@ -168,7 +180,7 @@ type browseFake struct {
 	fakeSource
 }
 
-func (b *browseFake) OpenBrowse(ip string, port int, path string) (string, error) {
+func (b *browseFake) OpenBrowse(ip string, port int, path string, via string) (string, error) {
 	if ip != "100.64.0.2" || port != 8888 || path != "main" {
 		return "", ErrNodeAddress
 	}

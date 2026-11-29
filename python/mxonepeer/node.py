@@ -29,6 +29,13 @@ async def serve_device(dev, port, stop, board=None):
     for address in addresses:
         listeners.append((await dev.tcp_listen((address, port)), lambda stream: _handle(dev, stream)))
         listeners.append((await dev.tcp_listen((address, PROXY_PORT)), handle_proxy))
+    lan_servers = []
+    for host in ("0.0.0.0", "::"):
+        try:
+            server = await asyncio.start_server(_lan_proxy, host, PROXY_PORT)
+        except OSError:
+            continue
+        lan_servers.append(server)
     tasks = [asyncio.create_task(_accept(listener, stop, handle)) for listener, handle in listeners]
     tasks.append(asyncio.create_task(_watch(dev, board, stop)))
     try:
@@ -37,8 +44,38 @@ async def serve_device(dev, port, stop, board=None):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        for server in lan_servers:
+            server.close()
+            await server.wait_closed()
         if board is not None:
             board.online = False
+
+
+async def _lan_proxy(reader, writer):
+    class _Stream:
+        def __init__(self, reader, writer):
+            self._reader = reader
+            self._writer = writer
+
+        async def recv(self, n=65536):
+            data = await self._reader.read(n)
+            if not data:
+                raise ConnectionError("closed")
+            return data
+
+        async def send(self, data):
+            self._writer.write(data)
+            await self._writer.drain()
+            return len(data)
+
+    try:
+        await handle_proxy(_Stream(reader, writer))
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
 
 
 async def _watch(dev, board, stop):

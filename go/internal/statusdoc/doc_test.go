@@ -25,6 +25,10 @@ func TestOrderAndDNS(t *testing.T) {
 	if empty.Online || empty.BackendState != "Offline" || strings.Contains(string(JSON("", "", nil)), "null") {
 		t.Fatalf("empty %#v %s", empty, JSON("", "", nil))
 	}
+	withLocal := WithLocalIPs(doc, []string{"192.168.1.8", "10.0.0.3"})
+	if len(withLocal.LocalIPs) != 2 || withLocal.LocalIPs[0] != "192.168.1.8" {
+		t.Fatalf("local %#v", withLocal.LocalIPs)
+	}
 }
 
 func TestRuntimeOmittedWhenEmpty(t *testing.T) {

@@ -39,6 +39,10 @@ String browseAddressLabel(BrowseTarget target) {
 
 BrowseTarget? parseBrowseAddress(String raw) {
   var text = raw.trim();
+  final fromUrl = _browseTargetFromUrl(text);
+  if (fromUrl != null) {
+    return fromUrl;
+  }
   if (text.startsWith(':')) {
     text = text.substring(1).trim();
   }
@@ -51,6 +55,41 @@ BrowseTarget? parseBrowseAddress(String raw) {
   final port = int.tryParse(portText);
   if (port == null) {
     return null;
+  }
+  return BrowseTarget(port, path);
+}
+
+BrowseTarget? _browseTargetFromUrl(String text) {
+  final Uri uri;
+  try {
+    uri = Uri.parse(text);
+  } catch (_) {
+    return null;
+  }
+  if (uri.scheme != 'http' && uri.scheme != 'https') {
+    return null;
+  }
+  if (uri.host.isEmpty) {
+    return null;
+  }
+  final int port;
+  try {
+    port = uri.port;
+  } catch (_) {
+    return null;
+  }
+  if (port < 1 || port > 65535) {
+    return null;
+  }
+  var path = uri.path;
+  if (path.startsWith('/')) {
+    path = path.substring(1);
+  }
+  if (uri.hasQuery) {
+    path = path.isEmpty ? '?${uri.query}' : '$path?${uri.query}';
+  }
+  if (uri.hasFragment) {
+    path = '$path#${uri.fragment}';
   }
   return BrowseTarget(port, path);
 }
@@ -161,7 +200,9 @@ class FileBrowseHistory implements BrowseHistory {
       final encoded = jsonEncode({'version': 1, 'nodes': nodes});
       final tmp = File('${file.path}.tmp');
       await tmp.writeAsString(encoded, flush: true);
-      await Process.run('/bin/chmod', ['600', tmp.path]);
+      if (!Platform.isWindows) {
+        await Process.run('/bin/chmod', ['600', tmp.path]);
+      }
       await tmp.rename(file.path);
       return true;
     } catch (_) {

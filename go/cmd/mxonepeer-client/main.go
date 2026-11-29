@@ -24,28 +24,32 @@ func main() {
 	port := flag.Int("port", 18020, "tailscale status port")
 	hostname := flag.String("hostname", "mxonepeer-mac", "computer name")
 	flag.Parse()
-	if !admin.Loopback(*apiHost) {
-		fmt.Fprintln(os.Stderr, "api host must be 127.0.0.1 or ::1")
-		os.Exit(1)
-	}
-	if err := store.Prepare(*stateDir); err != nil {
-		fmt.Fprintln(os.Stderr, clientapi.Redact(err.Error()))
-		os.Exit(1)
-	}
-	if store.ReadHostname(*stateDir) == "" {
-		_, _ = store.WriteHostname(*stateDir, store.SanitizeHostname(*hostname, "mxonepeer-mac"))
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	err := clientnet.Run(ctx, clientnet.Options{
-		StateDir: *stateDir,
-		Hostname: store.ReadHostname(*stateDir),
-		APIHost:  *apiHost,
-		APIPort:  *apiPort,
-		Port:     *port,
-	})
+	err := runClient(ctx, *stateDir, *hostname, "mxonepeer-mac", *apiHost, *apiPort, *port)
 	if err != nil && ctx.Err() == nil {
 		fmt.Fprintln(os.Stderr, clientapi.Redact(err.Error()))
 		os.Exit(1)
 	}
+}
+
+func runClient(ctx context.Context, stateDir, hostname, fallback, apiHost string, apiPort, statusPort int) error {
+	if !admin.Loopback(apiHost) {
+		return fmt.Errorf("api host must be 127.0.0.1 or ::1")
+	}
+	if err := store.Prepare(stateDir); err != nil {
+		return err
+	}
+	if store.ReadHostname(stateDir) == "" {
+		if _, err := store.WriteHostname(stateDir, store.SanitizeHostname(hostname, fallback)); err != nil {
+			return err
+		}
+	}
+	return clientnet.Run(ctx, clientnet.Options{
+		StateDir: stateDir,
+		Hostname: store.ReadHostname(stateDir),
+		APIHost:  apiHost,
+		APIPort:  apiPort,
+		Port:     statusPort,
+	})
 }

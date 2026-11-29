@@ -15,6 +15,10 @@ void main() {
     expect(parseBrowseAddress('8080'), const BrowseTarget(8080, ''));
     expect(parseBrowseAddress(':9/a'), const BrowseTarget(9, 'a'));
     expect(parseBrowseAddress('abc'), isNull);
+    expect(parseBrowseAddress('http://example.com:8080/admin'), const BrowseTarget(8080, 'admin'));
+    expect(parseBrowseAddress('https://node.tail/a/b?x=1'), const BrowseTarget(443, 'a/b?x=1'));
+    expect(parseBrowseAddress('http://10.0.0.1/'), const BrowseTarget(80, ''));
+    expect(parseBrowseAddress('http://host:9'), const BrowseTarget(9, ''));
     expect(browseAddressLabel(const BrowseTarget(8080, 'admin')), '8080/admin');
     expect(browseAddressLabel(const BrowseTarget(9, '')), '9');
   });

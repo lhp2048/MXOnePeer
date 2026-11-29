@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lhp2048/MXOnePeer/go/internal/adminboard"
+	"github.com/lhp2048/MXOnePeer/go/internal/localaddr"
 	"github.com/lhp2048/MXOnePeer/go/internal/portproxy"
 	"github.com/lhp2048/MXOnePeer/go/internal/statusdoc"
 	"github.com/lhp2048/MXOnePeer/go/internal/upgrade"
@@ -84,11 +85,13 @@ func Run(parent context.Context, cfg Config, board *adminboard.Board) error {
 	}
 	proxyServer := &http.Server{Handler: portproxy.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = proxyServer.Serve(proxyLn) }()
+	lanProxy, _ := portproxy.ListenHost(portproxy.Handler())
 	defer func() {
 		shutdown, stop := context.WithTimeout(context.Background(), 2*time.Second)
 		defer stop()
 		_ = httpServer.Shutdown(shutdown)
 		_ = proxyServer.Shutdown(shutdown)
+		lanProxy.Close()
 		_ = listener.Close()
 		_ = proxyLn.Close()
 	}()
@@ -146,7 +149,7 @@ func document(status *ipnstate.Status) statusdoc.Document {
 		doc = statusdoc.Build(status.Self.HostName, status.Self.DNSName, status.Self.TailscaleIPs)
 	}
 	doc.Runtime = upgrade.Current("go")
-	return doc
+	return statusdoc.WithLocalIPs(doc, localaddr.List())
 }
 
 func statusHandler(client *local.Client) http.Handler {

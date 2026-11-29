@@ -10,6 +10,7 @@ type Document struct {
 	Hostname     string   `json:"hostname"`
 	DNSName      string   `json:"dnsName"`
 	TailscaleIPs []string `json:"tailscaleIPs"`
+	LocalIPs     []string `json:"localIPs"`
 	Online       bool     `json:"online"`
 	BackendState string   `json:"backendState"`
 	Runtime      string   `json:"runtime,omitempty"`
@@ -31,9 +32,19 @@ func Build(hostname, dnsName string, ips []netip.Addr) Document {
 		Hostname:     hostname,
 		DNSName:      dnsName,
 		TailscaleIPs: ordered,
+		LocalIPs:     []string{},
 		Online:       state == "Running",
 		BackendState: state,
 	}
+}
+
+func WithLocalIPs(doc Document, ips []string) Document {
+	if ips == nil {
+		doc.LocalIPs = []string{}
+		return doc
+	}
+	doc.LocalIPs = append([]string{}, ips...)
+	return doc
 }
 
 func JSON(hostname, dnsName string, ips []netip.Addr) []byte {

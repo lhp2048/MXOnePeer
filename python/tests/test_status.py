@@ -16,6 +16,7 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(got["hostname"], "mxonepeer-1")
         self.assertEqual(got["dnsName"], "mxonepeer.example.ts.net")
         self.assertEqual(got["tailscaleIPs"], ["100.64.0.1", "fd7a:115c:a1e0::1"])
+        self.assertEqual(got["localIPs"], [])
         self.assertEqual(got["backendState"], "Running")
 
     def test_running_without_address_is_offline(self):
@@ -36,6 +37,16 @@ class StatusTests(unittest.TestCase):
     def test_runtime_is_included_when_given(self):
         got = document("mxonepeer", "", ["100.64.0.1"], "Running", runtime="python/linux/amd64")
         self.assertEqual(got["runtime"], "python/linux/amd64")
+
+    def test_local_ips_are_ordered(self):
+        got = document(
+            "mxonepeer",
+            "",
+            ["100.64.0.1"],
+            "Running",
+            local_ips=["fd12::1", "192.168.1.8", "10.0.0.3"],
+        )
+        self.assertEqual(got["localIPs"], ["192.168.1.8", "10.0.0.3", "fd12::1"])
 
     def test_runtime_is_absent_when_empty(self):
         raw = json.loads(dumps("mxonepeer", "", [], "Offline"))

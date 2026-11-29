@@ -51,11 +51,14 @@ curl http://mxonepeer:18020/status
 
 ## Flutter 客户端
 
-Mac 客户端自己登录 Tailscale，并列出网络里的节点。先执行 `./go/deploy/build.sh`，再执行 `cd flutter && flutter run -d macos`。
+客户端自己登录 Tailscale，并列出网络里的节点。界面打开时启动 `mxonepeer-client`，本机接口是 `http://127.0.0.1:19020/`。
 
-```
-./go/deploy/build.sh
-cd flutter && flutter run -d macos
-```
+Mac 先执行 `./go/deploy/build.sh`，再执行 `cd flutter && flutter run -d macos`。登录状态在 `~/Library/Application Support/mxonepeer-client`。
 
-界面打开时启动 `mxonepeer-client`，本机接口是 `http://127.0.0.1:19020/`。登录状态在 `~/Library/Application Support/mxonepeer-client`。
+Android 执行 `cd flutter && flutter build apk`。安装包只含 arm64。登录状态在应用自己的文件目录。
+
+iOS 在 Mac 上执行 `cd flutter && flutter build ipa --export-method development`。引擎编进应用。登录状态在应用自己的 Application Support。
+
+Windows 只能在 Windows 上执行 `cd flutter && flutter build windows`。编译时会同时编出 `mxonepeer-client.exe`。登录状态在 `%APPDATA%\mxonepeer-client`。
+
+Linux 只能在 Linux 上执行 `cd flutter && flutter build linux`。编译时会同时编出 `mxonepeer-client`。登录状态在 `$XDG_DATA_HOME/mxonepeer-client`，没有这项设置时是 `~/.local/share/mxonepeer-client`。

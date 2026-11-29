@@ -10,8 +10,13 @@ void main() {
     final store = FileAppSettings(file);
     expect((await store.load()).systemBrowser, isFalse);
 
-    expect(await store.save(const AppSettings(systemBrowser: true)), isTrue);
-    expect((await FileAppSettings(file).load()).systemBrowser, isTrue);
+    expect(
+      await store.save(const AppSettings(systemBrowser: true, preferDirect: true)),
+      isTrue,
+    );
+    final loaded = await FileAppSettings(file).load();
+    expect(loaded.systemBrowser, isTrue);
+    expect(loaded.preferDirect, isTrue);
     final mode = (await file.stat()).mode & 0x1ff;
     expect(mode, 0x180);
 

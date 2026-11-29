@@ -29,6 +29,7 @@ class NodeStatus {
     required this.hostname,
     this.dnsName = '',
     this.tailscaleIPs = const [],
+    this.localIPs = const [],
     this.online = false,
     this.backendState = '',
     this.runtime = '',
@@ -37,6 +38,7 @@ class NodeStatus {
   final String hostname;
   final String dnsName;
   final List<String> tailscaleIPs;
+  final List<String> localIPs;
   final bool online;
   final String backendState;
   final String runtime;
@@ -46,6 +48,7 @@ class NodeStatus {
       hostname: json['hostname'] as String? ?? '',
       dnsName: json['dnsName'] as String? ?? '',
       tailscaleIPs: (json['tailscaleIPs'] as List<dynamic>? ?? const []).cast<String>(),
+      localIPs: (json['localIPs'] as List<dynamic>? ?? const []).cast<String>(),
       online: json['online'] as bool? ?? false,
       backendState: json['backendState'] as String? ?? '',
       runtime: json['runtime'] as String? ?? '',

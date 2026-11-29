@@ -10,12 +10,15 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/lhp2048/MXOnePeer/go/internal/clientapi"
+	"github.com/lhp2048/MXOnePeer/go/internal/localaddr"
 	"github.com/lhp2048/MXOnePeer/go/internal/portproxy"
 	"github.com/lhp2048/MXOnePeer/go/internal/statusdoc"
 	"github.com/lhp2048/MXOnePeer/go/internal/store"
@@ -37,13 +40,15 @@ type Options struct {
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 type Live struct {
-	dir     string
-	sites   *portproxy.Local
-	mu      sync.Mutex
-	snap    clientapi.Snapshot
-	login   bool
-	restart chan struct{}
-	dial    dialFunc
+	dir       string
+	sites     *portproxy.Local
+	mu        sync.Mutex
+	snap      clientapi.Snapshot
+	login     bool
+	loggedOut bool
+	restart   chan struct{}
+	dial      dialFunc
+	client    *local.Client
 }
 
 func Run(ctx context.Context, opts Options) error {
@@ -84,6 +89,22 @@ func Run(ctx context.Context, opts Options) error {
 }
 
 func (l *Live) once(ctx context.Context, opts Options) error {
+	l.mu.Lock()
+	loggedOut := l.loggedOut
+	l.mu.Unlock()
+	if loggedOut {
+		_ = os.Remove(filepath.Join(opts.StateDir, "tailscaled.state"))
+		l.mu.Lock()
+		l.snap = clientapi.Snapshot{}
+		l.dial = nil
+		l.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-l.restart:
+			return errRestart
+		}
+	}
 	name := store.ReadHostname(opts.StateDir)
 	if name == "" {
 		name = "mxonepeer-mac"
@@ -108,6 +129,14 @@ func (l *Live) once(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
+	l.mu.Lock()
+	l.client = client
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		l.client = nil
+		l.mu.Unlock()
+	}()
 	statusLn, err := server.Listen("tcp", fmt.Sprintf(":%d", opts.Port))
 	if err != nil {
 		return err
@@ -122,6 +151,8 @@ func (l *Live) once(ctx context.Context, opts Options) error {
 	proxySrv := &http.Server{Handler: portproxy.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = proxySrv.Serve(proxyLn) }()
 	defer proxySrv.Close()
+	lanProxy, _ := portproxy.ListenHost(portproxy.Handler())
+	defer lanProxy.Close()
 	l.setDial(server.Dial)
 	defer l.setDial(nil)
 	ticker := time.NewTicker(2 * time.Second)
@@ -155,6 +186,7 @@ func (l *Live) SaveAuthKey(key string) error {
 	}
 	l.mu.Lock()
 	l.login = false
+	l.loggedOut = false
 	l.mu.Unlock()
 	l.poke()
 	return nil
@@ -163,8 +195,29 @@ func (l *Live) SaveAuthKey(key string) error {
 func (l *Live) StartLogin() {
 	l.mu.Lock()
 	l.login = true
+	l.loggedOut = false
 	l.mu.Unlock()
 	l.poke()
+}
+
+func (l *Live) Logout() error {
+	if err := store.ClearAuthKey(l.dir); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	client := l.client
+	l.loggedOut = true
+	l.login = false
+	l.snap = clientapi.Snapshot{}
+	l.dial = nil
+	l.mu.Unlock()
+	if client != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = client.Logout(ctx)
+	}
+	l.poke()
+	return nil
 }
 
 func (l *Live) poke() {
@@ -186,17 +239,25 @@ func (l *Live) currentDial() portproxy.Dial {
 	}
 }
 
-func (l *Live) OpenBrowse(ip string, port int, path string) (string, error) {
+func (l *Live) OpenBrowse(ip string, port int, path string, via string) (string, error) {
 	if !clientapi.Allowed(ip, l.Snapshot().Nodes) {
 		return "", clientapi.ErrNodeAddress
 	}
 	if err := portproxy.CheckPort(port); err != nil {
 		return "", err
 	}
-	if l.currentDial() == nil {
+	direct := via != ""
+	if direct && !localaddr.Valid(via) {
+		return "", clientapi.ErrNodeAddress
+	}
+	if !direct && l.currentDial() == nil {
 		return "", clientapi.ErrBrowseOffline
 	}
-	addr, err := l.sites.Open(ip, port)
+	target := ip
+	if direct {
+		target = via
+	}
+	addr, err := l.sites.OpenVia(target, port, direct)
 	if err != nil {
 		return "", clientapi.ErrBrowseOffline
 	}
@@ -285,6 +346,7 @@ func (l *Live) publish(ctx context.Context, client *local.Client, requested stri
 		doc.Runtime = upgrade.Current("client")
 		self = clientapi.Node{Hostname: doc.Hostname, DNSName: doc.DNSName, TailscaleIPs: doc.TailscaleIPs, Self: true}
 	}
+	doc = statusdoc.WithLocalIPs(doc, localaddr.List())
 	ips := clientapi.NonNil(doc.TailscaleIPs)
 	online := clientapi.SessionOnline(status.BackendState, ips)
 	self.Online = online
@@ -301,6 +363,10 @@ func (l *Live) publish(ctx context.Context, client *local.Client, requested stri
 	}
 	stored := store.ReadAuthKey(l.dir)
 	l.mu.Lock()
+	if l.loggedOut {
+		l.mu.Unlock()
+		return
+	}
 	l.snap = clientapi.Snapshot{
 		Session: clientapi.Session{
 			BackendState: status.BackendState, Online: online, Hostname: self.Hostname,
@@ -332,6 +398,7 @@ func tailStatus(client *local.Client) http.Handler {
 			doc = statusdoc.Build(status.Self.HostName, status.Self.DNSName, status.Self.TailscaleIPs)
 			doc.Runtime = upgrade.Current("client")
 		}
+		doc = statusdoc.WithLocalIPs(doc, localaddr.List())
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(doc)
 	})

@@ -39,6 +39,15 @@ func TestAuthKey(t *testing.T) {
 	if err := WriteAuthKey(dir, "tskey-api-nope"); err == nil {
 		t.Fatal("expected rejection")
 	}
+	if err := ClearAuthKey(dir); err != nil {
+		t.Fatal(err)
+	}
+	if ReadAuthKey(dir) != "" {
+		t.Fatal("key remained")
+	}
+	if err := ClearAuthKey(dir); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSanitizeHostname(t *testing.T) {

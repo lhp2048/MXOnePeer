@@ -88,11 +88,23 @@ class LocalApi {
     }
   }
 
-  Future<String> openBrowse(String ip, int port, String path) async {
+  Future<void> logout() async {
+    final response = await _send('POST', '/logout');
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw LocalApiException('登出失败');
+    }
+  }
+
+  Future<String> openBrowse(String ip, int port, String path, {String via = ''}) async {
     final response = await _send(
       'POST',
       '/browse',
-      body: jsonEncode({'ip': ip, 'port': port, 'path': path}),
+      body: jsonEncode({
+        'ip': ip,
+        'port': port,
+        'path': path,
+        if (via.isNotEmpty) 'via': via,
+      }),
     );
     if (response.statusCode != 200) {
       throw LocalApiException(response.body.trim());

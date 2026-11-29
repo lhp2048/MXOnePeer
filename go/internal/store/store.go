@@ -102,6 +102,14 @@ func WriteAuthKey(dir, value string) error {
 	return writePrivate(dir, "authkey", key+"\n")
 }
 
+func ClearAuthKey(dir string) error {
+	err := os.Remove(filepath.Join(dir, "authkey"))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 func MaskAuthKey(value string) string {
 	text := strings.TrimSpace(value)
 	if len(text) < 8 {

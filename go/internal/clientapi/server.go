@@ -35,13 +35,14 @@ type Snapshot struct {
 var ErrBrowseOffline = errors.New("引擎没有启动")
 
 type Browser interface {
-	OpenBrowse(ip string, port int, path string) (string, error)
+	OpenBrowse(ip string, port int, path string, via string) (string, error)
 }
 
 type Source interface {
 	Snapshot() Snapshot
 	SaveAuthKey(key string) error
 	StartLogin()
+	Logout() error
 	FetchStatus(ip string) (int, []byte)
 }
 
@@ -83,6 +84,16 @@ func Handler(source Source) http.Handler {
 				return
 			}
 			source.StartLogin()
+			w.WriteHeader(http.StatusNoContent)
+		case "/logout":
+			if r.Method != http.MethodPost {
+				methodNotAllowed(w, http.MethodPost)
+				return
+			}
+			if err := source.Logout(); err != nil {
+				http.Error(w, "登出失败\n", http.StatusInternalServerError)
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 		case "/nodes":
 			if r.Method != http.MethodGet {
@@ -203,12 +214,13 @@ func serveBrowse(w http.ResponseWriter, r *http.Request, source Source) {
 		IP   string `json:"ip"`
 		Port int    `json:"port"`
 		Path string `json:"path"`
+		Via  string `json:"via"`
 	}
 	if json.Unmarshal(body, &req) != nil {
 		http.Error(w, "端口不正确\n", http.StatusBadRequest)
 		return
 	}
-	page, err := browser.OpenBrowse(req.IP, req.Port, req.Path)
+	page, err := browser.OpenBrowse(req.IP, req.Port, req.Path, strings.TrimSpace(req.Via))
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrBrowseOffline) {

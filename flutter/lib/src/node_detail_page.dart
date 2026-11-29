@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'browse_history.dart';
+import 'direct_probe.dart';
 import 'node.dart';
 import 'upgrade_name.dart';
 
@@ -29,7 +32,7 @@ class NodeDetailPage extends StatefulWidget {
   final Future<UpgradePick?> Function()? pickUpgrade;
   final Future<void> Function(String runtime, String filename, List<int> bytes)?
       sendUpgrade;
-  final Future<String> Function(int port, String path)? openBrowser;
+  final Future<String> Function(int port, String path, List<String> localIPs)? openBrowser;
   final List<BrowseTarget> history;
   final Future<void> Function(BrowseTarget target)? onRemember;
   final Future<void> Function(BrowseTarget target)? onRemove;
@@ -47,6 +50,8 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
   String? _message;
   String _browserError = '';
   BrowseTarget? _deleting;
+  bool _direct = false;
+  String _directIP = '';
 
   @override
   void dispose() {
@@ -67,13 +72,27 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
       setState(() {
         _status = status;
         _failed = false;
+        _direct = false;
+        _directIP = '';
       });
+      unawaited(_probeDirect(status.localIPs));
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _failed = true;
+        _direct = false;
+        _directIP = '';
       });
     }
+  }
+
+  Future<void> _probeDirect(List<String> localIPs) async {
+    final hit = await probeDirect(localIPs);
+    if (!mounted) return;
+    setState(() {
+      _direct = hit != null;
+      _directIP = hit ?? '';
+    });
   }
 
   Future<void> _pickFile() async {
@@ -144,7 +163,7 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
       _deleting = null;
     });
     try {
-      final title = await opener(port, path);
+      final title = await opener(port, path, _status?.localIPs ?? const []);
       if (!mounted) {
         return;
       }
@@ -231,6 +250,10 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
               _row('在线', status.online ? '在线' : '离线'),
               _row('连接状态', status.backendState),
               if (status.runtime.isNotEmpty) _row('运行时', status.runtime),
+              for (var i = 0; i < status.localIPs.length; i++)
+                _row(i == 0 ? '局域网' : '', status.localIPs[i]),
+              if (_direct)
+                _row('直通', _directIP.isEmpty ? '可直通' : '可直通 ($_directIP)'),
             ],
             TextButton(onPressed: _load, child: const Text('刷新')),
           ]),
@@ -299,7 +322,7 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
                       textInputAction: TextInputAction.go,
                       onSubmitted: (_) => _openBrowser(),
                       decoration: InputDecoration(
-                        hintText: '8080/路径',
+                        hintText: '端口/路径',
                         filled: true,
                         fillColor: Colors.white,
                         prefixIcon: const Icon(Icons.language, size: 18),

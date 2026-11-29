@@ -9,6 +9,83 @@ import 'package:mxonepeer_client/src/node_split_page.dart';
 import 'package:mxonepeer_client/src/settings_page.dart';
 
 void main() {
+  testWidgets('narrow screen opens a node over the list', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.macOS),
+      home: NodeSplitPage(
+        nodes: const [
+          TailNode(
+            hostname: 'peer',
+            dnsName: 'peer.tailnet.ts.net',
+            tailscaleIPs: ['100.64.0.2'],
+          ),
+        ],
+        detail: (_) => const Text('节点详情'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('节点'), findsOneWidget);
+    expect(find.text('节点详情'), findsNothing);
+
+    await tester.tap(find.text('peer'));
+    await tester.pumpAndSettle();
+    expect(find.text('节点详情'), findsOneWidget);
+    expect(find.text('节点'), findsNothing);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text('节点详情'), findsNothing);
+    expect(find.text('peer'), findsOneWidget);
+  });
+
+  testWidgets('a wide phone stays on the list until a node is opened', (tester) async {
+    tester.view.physicalSize = const Size(900, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.android),
+      home: NodeSplitPage(
+        nodes: const [
+          TailNode(
+            hostname: 'peer',
+            dnsName: 'peer.tailnet.ts.net',
+            tailscaleIPs: ['100.64.0.2'],
+          ),
+        ],
+        detail: (_) => const Text('节点详情'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('节点'), findsOneWidget);
+    expect(find.text('节点详情'), findsNothing);
+    expect(find.text('选择一个节点'), findsNothing);
+  });
+
+  testWidgets('logout button calls back', (tester) async {
+    var loggedOut = false;
+    await tester.pumpWidget(MaterialApp(
+      home: SettingsPage(
+        systemBrowser: false,
+        onChanged: (_) {},
+        onLogout: () async {
+          loggedOut = true;
+        },
+      ),
+    ));
+    await tester.tap(find.text('登出'));
+    await tester.pump();
+    expect(loggedOut, isTrue);
+  });
+
   testWidgets('split keeps the list beside a failed detail', (tester) async {
     final nodes = [
       TailNode(
@@ -20,6 +97,7 @@ void main() {
     ];
 
     await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.macOS),
       home: NodeSplitPage(
         nodes: nodes,
         detail: (node) {
@@ -57,6 +135,7 @@ void main() {
     ];
 
     await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.macOS),
       home: NodeSplitPage(
         nodes: nodes,
         detail: (node) {
@@ -87,6 +166,7 @@ void main() {
   testWidgets('settings switch replaces the node detail', (tester) async {
     var systemBrowser = false;
     await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.macOS),
       home: StatefulBuilder(
         builder: (context, setState) {
           return NodeSplitPage(
@@ -121,8 +201,9 @@ void main() {
   });
 
   testWidgets('empty split explains that there are no nodes', (tester) async {
-    await tester.pumpWidget(const MaterialApp(
-      home: NodeSplitPage(nodes: [], detail: _unusedDetail),
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.macOS),
+      home: const NodeSplitPage(nodes: [], detail: _unusedDetail),
     ));
     expect(find.text('还没有节点'), findsOneWidget);
     expect(find.text('选择一个节点'), findsOneWidget);
@@ -246,7 +327,7 @@ void main() {
             runtime: 'go/linux/amd64',
           );
         },
-        openBrowser: (_, __) async => '',
+        openBrowser: (_, __, ___) async => '',
       ),
     ));
     await tester.pumpAndSettle();
@@ -276,7 +357,7 @@ void main() {
       home: NodeDetailPage(
         ip: '100.64.0.2',
         loader: (_) async => const NodeStatus(hostname: 'peer', runtime: ''),
-        openBrowser: (_, __) async {
+        openBrowser: (_, __, ___) async {
           if (fail) {
             throw LocalApiException('传不上去');
           }
@@ -307,7 +388,7 @@ void main() {
         ip: '100.64.0.2',
         loader: (_) async => const NodeStatus(hostname: 'peer'),
         history: const [BrowseTarget(8080, 'admin', title: '控制台')],
-        openBrowser: (_, __) async => '控制台',
+        openBrowser: (_, __, ___) async => '控制台',
         onRemember: (target) async {
           remembered.add(target);
         },
@@ -332,7 +413,7 @@ void main() {
         ip: '100.64.0.2',
         loader: (_) async => const NodeStatus(hostname: 'peer'),
         history: const [BrowseTarget(8080, 'admin'), BrowseTarget(9, '')],
-        openBrowser: (port, path) async {
+        openBrowser: (port, path, localIPs) async {
           opened.add([port, path]);
           return '';
         },
@@ -376,7 +457,7 @@ void main() {
         ip: '100.64.0.2',
         loader: (_) async => const NodeStatus(hostname: 'peer'),
         history: const [BrowseTarget(9, '', failed: true)],
-        openBrowser: (_, __) async {
+        openBrowser: (_, __, ___) async {
           throw LocalApiException('打不开这个端口');
         },
         onRemember: (target) async {
@@ -403,7 +484,7 @@ void main() {
       home: NodeDetailPage(
         ip: '100.64.0.2',
         loader: (_) async => const NodeStatus(hostname: 'peer'),
-        openBrowser: (_, __) async {
+        openBrowser: (_, __, ___) async {
           opened = true;
           return '';
         },

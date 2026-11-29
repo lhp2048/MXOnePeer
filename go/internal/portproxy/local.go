@@ -23,7 +23,14 @@ func NewLocal(dial func() Dial) *Local {
 }
 
 func (l *Local) Open(ip string, port int) (string, error) {
+	return l.OpenVia(ip, port, false)
+}
+
+func (l *Local) OpenVia(ip string, port int, direct bool) (string, error) {
 	key := ip + "\x00" + strconv.Itoa(port)
+	if direct {
+		key += "\x00direct"
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if addr, ok := l.sites[key]; ok {
@@ -34,7 +41,7 @@ func (l *Local) Open(ip string, port int) (string, error) {
 		return "", err
 	}
 	server := &http.Server{
-		Handler:           l.forward(ip, port),
+		Handler:           l.forward(ip, port, direct),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() { _ = server.Serve(ln) }()
@@ -43,9 +50,9 @@ func (l *Local) Open(ip string, port int) (string, error) {
 	return addr, nil
 }
 
-func (l *Local) forward(ip string, port int) http.Handler {
+func (l *Local) forward(ip string, port int, direct bool) http.Handler {
 	target := net.JoinHostPort(ip, strconv.Itoa(ProxyPort))
-	open := l.opener(ip)
+	open := l.opener(ip, direct)
 	return &httputil.ReverseProxy{
 		FlushInterval: -1,
 		Director: func(req *http.Request) {
@@ -60,6 +67,9 @@ func (l *Local) forward(ip string, port int) http.Handler {
 		Transport: &http.Transport{
 			Proxy: nil,
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if direct {
+					return (&net.Dialer{}).DialContext(ctx, "tcp", target)
+				}
 				dialer := l.dial()
 				if dialer == nil {
 					return nil, ErrBadPort
@@ -75,12 +85,12 @@ func (l *Local) forward(ip string, port int) http.Handler {
 	}
 }
 
-func (l *Local) opener(ip string) func(port int) (string, bool) {
+func (l *Local) opener(ip string, direct bool) func(port int) (string, bool) {
 	return func(port int) (string, bool) {
 		if CheckPort(port) != nil {
 			return "", false
 		}
-		addr, err := l.Open(ip, port)
+		addr, err := l.OpenVia(ip, port, direct)
 		if err != nil || addr == "" {
 			return "", false
 		}

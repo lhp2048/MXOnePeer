@@ -5,10 +5,16 @@ class SettingsPage extends StatelessWidget {
     super.key,
     required this.systemBrowser,
     required this.onChanged,
+    this.preferDirect = false,
+    this.onPreferDirect,
+    this.onLogout,
   });
 
   final bool systemBrowser;
   final ValueChanged<bool> onChanged;
+  final bool preferDirect;
+  final ValueChanged<bool>? onPreferDirect;
+  final Future<void> Function()? onLogout;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +62,55 @@ class SettingsPage extends StatelessWidget {
               ),
             ),
           ),
+          if (onPreferDirect != null) ...[
+            const SizedBox(height: 12),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F5F7),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('优先直通网络'),
+                          SizedBox(height: 4),
+                          Text(
+                            '同一局域网内可用时，不绕 Tailscale。',
+                            style: TextStyle(color: Color(0xFF8E8E93), fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Switch(
+                      value: preferDirect,
+                      onChanged: onPreferDirect,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (onLogout != null) ...[
+            const SizedBox(height: 20),
+            const Padding(
+              padding: EdgeInsets.only(left: 12, bottom: 6),
+              child: Text('账号', style: TextStyle(color: Color(0xFF8E8E93))),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () {
+                  onLogout!();
+                },
+                child: const Text('登出', style: TextStyle(color: Color(0xFFFF3B30))),
+              ),
+            ),
+          ],
         ],
       ),
     );
