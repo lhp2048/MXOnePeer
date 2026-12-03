@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 1,
+  "id": "mxonepeer_example_service",
+  "title": "MXOnePeer 示例服务",
+  "subtitle": "用来确认安装包格式的最小服务",
+  "version": "1.0.0",
+  "port": 18180,
+  "defaultInstallDir": "~/mxonepeer_example_service",
+  "zipNameHint": "mxonepeer-example-service.zip",
+  "packageType": "example-service",
+  "validateFiles": [
+    "product.json",
+    "INSTALL.txt",
+    "install.sh",
+    "install.bat",
+    "service.sh",
+    "service.bat"
+  ],
+  "healthPath": "/health",
+  "platforms": {
+    "darwin": {
+      "serviceScript": "service.sh"
+    },
+    "linux": {
+      "serviceScript": "service.sh"
+    },
+    "windows": {
+      "serviceScript": "service.bat"
+    }
+  }
+}

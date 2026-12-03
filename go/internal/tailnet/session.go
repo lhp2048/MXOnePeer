@@ -13,6 +13,7 @@ import (
 	"github.com/lhp2048/MXOnePeer/go/internal/appver"
 	"github.com/lhp2048/MXOnePeer/go/internal/localaddr"
 	"github.com/lhp2048/MXOnePeer/go/internal/portproxy"
+	"github.com/lhp2048/MXOnePeer/go/internal/product"
 	"github.com/lhp2048/MXOnePeer/go/internal/statusdoc"
 	"github.com/lhp2048/MXOnePeer/go/internal/upgrade"
 	"tailscale.com/client/local"
@@ -76,7 +77,10 @@ func Run(parent context.Context, cfg Config, board *adminboard.Board) error {
 		return err
 	}
 	httpServer := &http.Server{
-		Handler:           upgrade.Routes(statusHandler(client), upgrade.Current("go"), program, os.Exit),
+		Handler: product.Routes(
+			upgrade.Routes(statusHandler(client), upgrade.Current("go"), program, os.Exit),
+			cfg.Dir,
+		),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() { _ = httpServer.Serve(listener) }()

@@ -338,6 +338,116 @@ func (l *Live) Upload(ip, runtimeID, filename string, payload []byte) (int, []by
 	return code, buf.Bytes()
 }
 
+func (l *Live) ListServices(ip, runtimeID string) (int, []byte) {
+	dial, code, body := l.gateService(ip, runtimeID, "读不到服务")
+	if dial == nil {
+		return code, body
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	status, reply, err := clientapi.Exchange(ctx, dial, http.MethodGet, ip, "/services", nil, nil)
+	return serviceReply(status, reply, err, "读不到服务")
+}
+
+func (l *Live) StreamApply(w http.ResponseWriter, r *http.Request, ip, runtimeID, action, filename string, payload []byte) {
+	l.streamService(w, r, ip, runtimeID, "装不上", http.MethodPost, "/services", map[string]string{
+		"Content-Type":  "application/octet-stream",
+		"X-Mx-Action":   action,
+		"X-Mx-Filename": filename,
+	}, payload, 10*time.Minute)
+}
+
+func (l *Live) StreamUninstall(w http.ResponseWriter, r *http.Request, ip, runtimeID, id string) {
+	raw, _ := json.Marshal(map[string]string{"id": id, "action": "uninstall"})
+	l.streamService(w, r, ip, runtimeID, "执行失败", http.MethodPost, "/services/action", map[string]string{
+		"Content-Type": "application/json",
+	}, raw, 10*time.Minute)
+}
+
+func (l *Live) streamService(w http.ResponseWriter, r *http.Request, ip, runtimeID, fallback, method, path string, header map[string]string, payload []byte, limit time.Duration) {
+	dial, _, body := l.gateService(ip, runtimeID, fallback)
+	if dial == nil {
+		text := fallback
+		var parsed map[string]string
+		if json.Unmarshal(body, &parsed) == nil && parsed["error"] != "" {
+			text = parsed["error"]
+		}
+		clientapi.WriteStreamError(w, text)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
+	defer cancel()
+	clientapi.Proxy(ctx, w, dial, method, ip, path, header, payload, fallback)
+}
+
+func (l *Live) ApplyService(ip, runtimeID, action, filename string, payload []byte) (int, []byte) {
+	dial, code, body := l.gateService(ip, runtimeID, "装不上")
+	if dial == nil {
+		return code, body
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	status, reply, err := clientapi.Exchange(ctx, dial, http.MethodPost, ip, "/services", map[string]string{
+		"Content-Type":  "application/octet-stream",
+		"X-Mx-Action":   action,
+		"X-Mx-Filename": filename,
+	}, payload)
+	return serviceReply(status, reply, err, "装不上")
+}
+
+func (l *Live) ServiceAction(ip, runtimeID, id, action string) (int, []byte) {
+	dial, code, body := l.gateService(ip, runtimeID, "执行失败")
+	if dial == nil {
+		return code, body
+	}
+	raw, _ := json.Marshal(map[string]string{"id": id, "action": action})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	status, reply, err := clientapi.Exchange(ctx, dial, http.MethodPost, ip, "/services/action", map[string]string{
+		"Content-Type": "application/json",
+	}, raw)
+	return serviceReply(status, reply, err, "执行失败")
+}
+
+func (l *Live) gateService(ip, runtimeID, fallback string) (dialFunc, int, []byte) {
+	l.mu.Lock()
+	nodes := append([]clientapi.Node(nil), l.snap.Nodes...)
+	dial := l.dial
+	l.mu.Unlock()
+	if err := clientapi.CheckService(ip, runtimeID, nodes); err != nil {
+		buf := &bytes.Buffer{}
+		_ = json.NewEncoder(buf).Encode(map[string]string{"error": err.Error()})
+		return nil, http.StatusBadRequest, buf.Bytes()
+	}
+	if dial == nil {
+		buf := &bytes.Buffer{}
+		_ = json.NewEncoder(buf).Encode(map[string]string{"error": fallback})
+		return nil, http.StatusBadGateway, buf.Bytes()
+	}
+	return dial, 0, nil
+}
+
+func serviceReply(status int, reply []byte, err error, fallback string) (int, []byte) {
+	if err != nil {
+		buf := &bytes.Buffer{}
+		_ = json.NewEncoder(buf).Encode(map[string]string{"error": fallback})
+		return http.StatusBadGateway, buf.Bytes()
+	}
+	if status == http.StatusOK {
+		return http.StatusOK, reply
+	}
+	text := strings.TrimSpace(string(reply))
+	if text == "" {
+		text = fallback
+	}
+	buf := &bytes.Buffer{}
+	_ = json.NewEncoder(buf).Encode(map[string]string{"error": text})
+	if status == http.StatusBadRequest {
+		return http.StatusBadRequest, buf.Bytes()
+	}
+	return http.StatusBadGateway, buf.Bytes()
+}
+
 func (l *Live) publish(ctx context.Context, client *local.Client, requested string) {
 	query, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()

@@ -4,6 +4,8 @@ import sys
 
 from mxonepeer.httpio import _response, parse_request, response_for
 from mxonepeer.portproxy import PROXY_PORT, handle_proxy
+from mxonepeer.product import handle as handle_service
+from mxonepeer.product import open_stream
 from mxonepeer.upgrade import EXIT_CODE, decide, runtime_id
 
 HEADER_LIMIT = 8192
@@ -21,13 +23,13 @@ async def connect_device(auth_key, hostname, state_dir):
     )
 
 
-async def serve_device(dev, port, stop, board=None):
+async def serve_device(dev, port, stop, board=None, state_dir=None):
     addresses = await _addresses(dev)
     if not addresses:
         raise RuntimeError("tailscale connected without an address")
     listeners = []
     for address in addresses:
-        listeners.append((await dev.tcp_listen((address, port)), lambda stream: _handle(dev, stream)))
+        listeners.append((await dev.tcp_listen((address, port)), lambda stream, state_dir=state_dir: _handle(dev, stream, state_dir)))
         listeners.append((await dev.tcp_listen((address, PROXY_PORT)), handle_proxy))
     lan_servers = []
     for host in ("0.0.0.0", "::"):
@@ -116,7 +118,7 @@ async def _accept(listener, stop, handle):
         asyncio.create_task(handle(accept_task.result()))
 
 
-async def _handle(dev, stream):
+async def _handle(dev, stream, state_dir=None):
     should_exit = False
     try:
         head, rest = await asyncio.wait_for(_read_message(stream), HEADER_TIMEOUT)
@@ -124,7 +126,7 @@ async def _handle(dev, stream):
         if path == "/upgrade":
             headers = _header_map(head)
             try:
-                body = await _read_body(stream, rest, headers)
+                body = await _read_body(stream, rest, headers, 64 * 1024 * 1024)
             except ValueError as err:
                 if str(err) != "包的内容不正确":
                     raise
@@ -139,6 +141,31 @@ async def _handle(dev, stream):
                 os.path.dirname(os.path.abspath(__file__)),
             )
             payload = _upgrade_payload(status, text)
+        elif path in ("/services", "/services/action"):
+            headers = _header_map(head)
+            body = b""
+            if method == "POST":
+                try:
+                    body = await _read_body(stream, rest, headers, 512 * 1024 * 1024)
+                except ValueError as err:
+                    if str(err) != "包的内容不正确":
+                        raise
+                    payload = _response(400, "Bad Request", "text/plain", "包的内容不正确\n".encode("utf-8"), False)
+                    await _send_all(stream, payload)
+                    return
+            if not state_dir:
+                payload = _response(500, "Internal Server Error", "text/plain", "写不进去\n".encode("utf-8"), False)
+            else:
+                events = open_stream(method, path, headers, body, state_dir)
+                if events is not None:
+                    await _send_chunked(stream, events)
+                    return
+                status, raw, content = handle_service(method, path, headers, body, state_dir)
+                if status == 0:
+                    payload = _response(404, "Not Found", "text/plain", b"not found\n", False)
+                else:
+                    reason = {200: "OK", 400: "Bad Request", 405: "Method Not Allowed"}.get(status, "OK")
+                    payload = _response(status, reason, content, raw, False)
         else:
             hostname, dns_name, ips, backend = await _snapshot(dev)
             payload = response_for(method, path, hostname, dns_name, ips, backend, runtime=runtime_id())
@@ -177,12 +204,12 @@ async def _read_message(stream):
     return buf.split(b"\r\n\r\n", 1)
 
 
-async def _read_body(stream, rest, headers):
+async def _read_body(stream, rest, headers, limit):
     try:
         length = int(headers.get("content-length", ""))
     except ValueError:
         raise ValueError("包的内容不正确")
-    if length < 0 or length > 64 * 1024 * 1024:
+    if length < 0 or length > limit:
         raise ValueError("包的内容不正确")
     buf = bytearray(rest)
     while len(buf) < length:
@@ -202,6 +229,24 @@ def _upgrade_payload(status, text):
         500: "Internal Server Error",
     }.get(status, "OK")
     return _response(status, reason, "text/plain", (text + "\n").encode("utf-8"), False)
+
+
+async def _send_chunked(stream, events):
+    head = (
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/x-ndjson\r\n"
+        "Transfer-Encoding: chunked\r\n"
+        "Connection: close\r\n"
+        "\r\n"
+    ).encode("ascii")
+    await _send_all(stream, head)
+    while True:
+        item = await asyncio.to_thread(events.get)
+        if item is None:
+            break
+        data = item.encode("utf-8")
+        await _send_all(stream, ("%x\r\n" % len(data)).encode("ascii") + data + b"\r\n")
+    await _send_all(stream, b"0\r\n\r\n")
 
 
 async def _send_all(stream, payload):

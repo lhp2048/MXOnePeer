@@ -58,7 +58,7 @@ async def _keyed_session(key, hostname, state_dir, port, board, session_stop):
     board.login_url = ""
     board.login_error = ""
     board.notice = "auth key 已连接。"
-    await serve_device(dev, port, session_stop, board)
+    await serve_device(dev, port, session_stop, board, state_dir)
 
 
 async def _interactive(hostname, state_dir, port, board, stop):
@@ -87,7 +87,7 @@ async def _interactive_session(hostname, state_dir, port, board, session_stop, s
             board.login_url = ""
             board.login_error = ""
             board.notice = "账号已登录。"
-            await serve_device(dev, port, session_stop, board)
+            await serve_device(dev, port, session_stop, board, state_dir)
             return
         await asyncio.sleep(2)
 

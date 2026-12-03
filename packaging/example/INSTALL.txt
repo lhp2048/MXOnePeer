@@ -1,0 +1,26 @@
+MXOnePeer example service
+
+Linux / macOS:
+  sh service.sh install
+  sh service.sh start
+  sh service.sh status
+  sh service.sh stop
+  sh service.sh restart
+  sh service.sh uninstall
+
+Windows:
+  service.bat install
+  service.bat start
+  service.bat status
+  service.bat stop
+  service.bat restart
+  service.bat uninstall
+
+install writes a record for the current user:
+  Linux / macOS: ~/.mxonepeer/services/<id>.json
+  Windows: %USERPROFILE%\.mxonepeer\services\<id>.json
+uninstall removes that file.
+
+The node runs the same commands after the zip is installed.
+On Unix, start keeps a placeholder process. On Windows, start writes run\running.
+Replace the action bodies with the real service before shipping.

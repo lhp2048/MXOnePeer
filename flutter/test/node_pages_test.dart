@@ -1,13 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mxonepeer_client/src/maintenance.dart';
 import 'package:mxonepeer_client/src/browse_history.dart';
 import 'package:mxonepeer_client/src/local_api.dart';
 import 'package:mxonepeer_client/src/node.dart';
 import 'package:mxonepeer_client/src/node_detail_page.dart';
 import 'package:mxonepeer_client/src/node_list_page.dart';
 import 'package:mxonepeer_client/src/node_split_page.dart';
+import 'package:mxonepeer_client/src/service.dart';
+import 'package:mxonepeer_client/src/service_page.dart';
 import 'package:mxonepeer_client/src/settings_page.dart';
 
 void main() {
@@ -251,6 +255,34 @@ void main() {
     expect(find.text('用系统浏览器打开'), findsNothing);
   });
 
+  testWidgets('pulling the node list refreshes', (tester) async {
+    var count = 0;
+    final done = Completer<void>();
+    await tester.pumpWidget(MaterialApp(
+      home: NodeSplitPage(
+        nodes: const [
+          TailNode(hostname: 'peer', online: true),
+        ],
+        detail: _unusedDetail,
+        onRefresh: () {
+          count++;
+          return done.future;
+        },
+      ),
+    ));
+
+    await tester.drag(find.text('peer'), const Offset(0, 300));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(count, 1);
+    expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+
+    done.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(RefreshProgressIndicator), findsNothing);
+  });
+
   testWidgets('empty split explains that there are no nodes', (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: ThemeData(platform: TargetPlatform.macOS),
@@ -308,6 +340,101 @@ void main() {
     expect(find.text('节点'), findsOneWidget);
     expect(find.text('客户端'), findsOneWidget);
     expect(find.text('本机'), findsNothing);
+  });
+
+  testWidgets('maintenance page lists a service and runs status', (tester) async {
+    var applied = '';
+    await tester.pumpWidget(MaterialApp(
+      home: ServicePage(
+        nodeKey: '100.64.0.2',
+        hub: MaintenanceHub(),
+        load: () async => const [
+          InstalledService(
+            productId: 'camera',
+            title: 'Camera',
+            subtitle: '门口',
+            version: '1',
+            installDir: '/opt/camera',
+            port: 18099,
+            healthPath: '/health',
+          ),
+        ],
+        watchApply: (action, _, __) {
+          applied = action;
+          return Stream.value(const MaintenanceEvent(ok: true));
+        },
+        watchUninstall: (_) => const Stream.empty(),
+        act: (id, action) async => '$id $action',
+        pick: () async => const UpgradePick('camera.zip', [1]),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Camera'), findsOneWidget);
+    expect(find.text('/opt/camera'), findsOneWidget);
+    await tester.tap(find.text('状态'));
+    await tester.pumpAndSettle();
+    expect(find.text('camera status'), findsOneWidget);
+    await tester.tap(find.text('安装'));
+    await tester.pumpAndSettle();
+    expect(applied, 'install');
+    expect(find.text('camera.zip'), findsOneWidget);
+    expect(find.text('完成'), findsWidgets);
+  });
+
+  testWidgets('a running install keeps one log page and the log can be copied', (tester) async {
+    var calls = 0;
+    final gate = StreamController<MaintenanceEvent>();
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        copied = args['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      unawaited(gate.close());
+    });
+    await tester.pumpWidget(MaterialApp(
+      home: ServicePage(
+        nodeKey: '100.64.0.2',
+        hub: MaintenanceHub(),
+        load: () async => const [
+          InstalledService(productId: 'camera', title: 'Camera', version: '1'),
+        ],
+        watchApply: (action, _, __) {
+          calls += 1;
+          return gate.stream;
+        },
+        watchUninstall: (_) => const Stream.empty(),
+        act: (_, __) async => '',
+        pick: () async => const UpgradePick('camera.zip', [1]),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '安装'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    gate.add(const MaintenanceEvent(stage: '正在安装'));
+    gate.add(const MaintenanceEvent(log: 'hello from script'));
+    await tester.pump();
+    expect(find.text('正在安装'), findsWidgets);
+    expect(find.textContaining('hello from script'), findsOneWidget);
+    final log = tester.getSize(find.byKey(const Key('maintenance-log')));
+    expect(log.width, greaterThan(700));
+    expect(log.height, greaterThan(200));
+    await tester.tap(find.text('复制日志'));
+    await tester.pump();
+    expect(copied, contains('hello from script'));
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.widgetWithText(FilledButton, '安装'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(calls, 1);
+    expect(find.textContaining('hello from script'), findsOneWidget);
   });
 
   testWidgets('wrong upgrade filename is rejected', (tester) async {

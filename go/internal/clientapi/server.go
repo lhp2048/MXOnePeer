@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lhp2048/MXOnePeer/go/internal/appver"
+	"github.com/lhp2048/MXOnePeer/go/internal/product"
 	"github.com/lhp2048/MXOnePeer/go/internal/statusdoc"
 	"github.com/lhp2048/MXOnePeer/go/internal/upgrade"
 )
@@ -119,6 +120,14 @@ func Handler(source Source) http.Handler {
 				return
 			}
 			serveUpgrade(w, r, source)
+		case "/services":
+			serveServices(w, r, source)
+		case "/service-action":
+			if r.Method != http.MethodPost {
+				methodNotAllowed(w, http.MethodPost)
+				return
+			}
+			serveServiceAction(w, r, source)
 		case "/browse":
 			if r.Method != http.MethodPost {
 				methodNotAllowed(w, http.MethodPost)
@@ -154,6 +163,12 @@ func serveNodeStatus(w http.ResponseWriter, r *http.Request, source Source) {
 
 type Uploader interface {
 	Upload(ip, runtimeID, filename string, payload []byte) (int, []byte)
+}
+
+type ServiceHost interface {
+	ListServices(ip, runtimeID string) (int, []byte)
+	ApplyService(ip, runtimeID, action, filename string, payload []byte) (int, []byte)
+	ServiceAction(ip, runtimeID, id, action string) (int, []byte)
 }
 
 func serveUpgrade(w http.ResponseWriter, r *http.Request, source Source) {
@@ -202,6 +217,106 @@ func serveUpgrade(w http.ResponseWriter, r *http.Request, source Source) {
 		return
 	}
 	writeJSON(w, http.StatusBadGateway, map[string]string{"error": "传不上去"})
+}
+
+func serveServices(w http.ResponseWriter, r *http.Request, source Source) {
+	host, ok := source.(ServiceHost)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		code, body := host.ListServices(r.URL.Query().Get("ip"), r.URL.Query().Get("runtime"))
+		writeThrough(w, code, body, "读不到服务")
+	case http.MethodPost:
+		r.Body = http.MaxBytesReader(w, r.Body, product.MaxBytes)
+		if err := r.ParseMultipartForm(product.MaxBytes); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "包的内容不正确"})
+			return
+		}
+		file, header, err := r.FormFile("package")
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "包的内容不正确"})
+			return
+		}
+		defer file.Close()
+		payload, err := io.ReadAll(file)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "包的内容不正确"})
+			return
+		}
+		filename := strings.ReplaceAll(header.Filename, "\\", "/")
+		if slash := strings.LastIndex(filename, "/"); slash >= 0 {
+			filename = filename[slash+1:]
+		}
+		if stream, ok := source.(ServiceStreamer); ok {
+			stream.StreamApply(w, r, r.FormValue("ip"), r.FormValue("runtime"), r.FormValue("action"), filename, payload)
+			return
+		}
+		code, body := host.ApplyService(r.FormValue("ip"), r.FormValue("runtime"), r.FormValue("action"), filename, payload)
+		writeThrough(w, code, body, "装不上")
+	default:
+		methodNotAllowed(w, "GET, POST")
+	}
+}
+
+func serveServiceAction(w http.ResponseWriter, r *http.Request, source Source) {
+	host, ok := source.(ServiceHost)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+	var req struct {
+		IP      string `json:"ip"`
+		Runtime string `json:"runtime"`
+		ID      string `json:"id"`
+		Action  string `json:"action"`
+	}
+	if json.Unmarshal(body, &req) != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "动作不正确"})
+		return
+	}
+	if req.Action == "uninstall" {
+		if stream, ok := source.(ServiceStreamer); ok {
+			stream.StreamUninstall(w, r, req.IP, req.Runtime, req.ID)
+			return
+		}
+	}
+	code, reply := host.ServiceAction(req.IP, req.Runtime, req.ID, req.Action)
+	writeThrough(w, code, reply, "执行失败")
+}
+
+type ServiceStreamer interface {
+	StreamApply(w http.ResponseWriter, r *http.Request, ip, runtimeID, action, filename string, payload []byte)
+	StreamUninstall(w http.ResponseWriter, r *http.Request, ip, runtimeID, id string)
+}
+
+func writeThrough(w http.ResponseWriter, code int, body []byte, fallback string) {
+	if code == http.StatusOK {
+		if jsonObject(body) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(body)
+			return
+		}
+	}
+	if code == http.StatusBadRequest || code == http.StatusInternalServerError {
+		if jsonObject(body) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			_, _ = w.Write(body)
+			return
+		}
+		text := strings.TrimSpace(string(body))
+		if text == "" {
+			text = fallback
+		}
+		writeJSON(w, code, map[string]string{"error": text})
+		return
+	}
+	writeJSON(w, http.StatusBadGateway, map[string]string{"error": fallback})
 }
 
 func serveBrowse(w http.ResponseWriter, r *http.Request, source Source) {

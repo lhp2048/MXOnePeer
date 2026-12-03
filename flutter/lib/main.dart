@@ -16,6 +16,7 @@ import 'src/direct_probe.dart';
 import 'src/engine.dart';
 import 'src/ios_host.dart';
 import 'src/local_api.dart';
+import 'src/maintenance.dart';
 import 'src/login_page.dart';
 import 'src/node.dart';
 import 'src/node_detail_page.dart';
@@ -72,7 +73,9 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
   bool _ready = false;
   bool _refreshing = false;
   bool _refreshAgain = false;
+  Completer<void>? _refreshIdle;
   bool _exitRequested = false;
+  final MaintenanceHub _jobs = MaintenanceHub();
   late final BrowseHistory _history;
   late final FileAppSettings _settingsStore;
   String _stateDir = '';
@@ -294,16 +297,29 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
     }
     if (_refreshing) {
       _refreshAgain = true;
+      final idle = _refreshIdle?.future;
+      if (idle != null) {
+        await idle;
+      }
       return;
     }
+    final idle = Completer<void>();
+    _refreshIdle = idle;
     _refreshing = true;
     try {
       await _refreshOnce();
     } finally {
       _refreshing = false;
-      if (_refreshAgain && mounted) {
-        _refreshAgain = false;
+      final followUp = _refreshAgain && mounted;
+      _refreshAgain = false;
+      if (followUp) {
         await _refresh();
+      }
+      if (!idle.isCompleted) {
+        idle.complete();
+      }
+      if (identical(_refreshIdle, idle)) {
+        _refreshIdle = null;
       }
     }
   }
@@ -511,6 +527,7 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
     }
     return NodeSplitPage(
       nodes: _nodes,
+      onRefresh: _refresh,
       settings: SettingsPage(
         systemBrowser: _settings.systemBrowser,
         onChanged: (value) async {
@@ -565,6 +582,30 @@ class _EngineHomeState extends ConsumerState<EngineHome> {
                   runtime,
                   filename,
                   bytes,
+                );
+              },
+              loadServices: (address, runtime) {
+                return ref.read(localApiProvider).services(address, runtime);
+              },
+              hub: _jobs,
+              watchApply: (address, runtime, action, filename, bytes) {
+                return ref.read(localApiProvider).applyService(
+                  address,
+                  runtime,
+                  action,
+                  filename,
+                  bytes,
+                );
+              },
+              watchUninstall: (address, runtime, id) {
+                return ref.read(localApiProvider).uninstallService(address, runtime, id);
+              },
+              serviceAction: (address, runtime, id, action) {
+                return ref.read(localApiProvider).serviceAction(
+                  address,
+                  runtime,
+                  id,
+                  action,
                 );
               },
               openBrowser: (port, path, localIPs) =>

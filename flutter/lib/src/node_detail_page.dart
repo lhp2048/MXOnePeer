@@ -6,6 +6,9 @@ import 'browse_history.dart';
 import 'direct_probe.dart';
 import 'node.dart';
 import 'node_split_page.dart';
+import 'maintenance.dart';
+import 'service.dart';
+import 'service_page.dart';
 import 'upgrade_name.dart';
 
 class UpgradePick {
@@ -23,6 +26,11 @@ class NodeDetailPage extends StatefulWidget {
     this.pickUpgrade,
     this.sendUpgrade,
     this.openBrowser,
+    this.loadServices,
+    this.hub,
+    this.watchApply,
+    this.watchUninstall,
+    this.serviceAction,
     this.history = const [],
     this.onRemember,
     this.onRemove,
@@ -34,6 +42,18 @@ class NodeDetailPage extends StatefulWidget {
   final Future<void> Function(String runtime, String filename, List<int> bytes)?
       sendUpgrade;
   final Future<String> Function(int port, String path, List<String> localIPs)? openBrowser;
+  final Future<List<InstalledService>> Function(String ip, String runtime)? loadServices;
+  final MaintenanceHub? hub;
+  final Stream<MaintenanceEvent> Function(
+    String ip,
+    String runtime,
+    String action,
+    String filename,
+    List<int> bytes,
+  )? watchApply;
+  final Stream<MaintenanceEvent> Function(String ip, String runtime, String id)? watchUninstall;
+  final Future<String> Function(String ip, String runtime, String id, String action)?
+      serviceAction;
   final List<BrowseTarget> history;
   final Future<void> Function(BrowseTarget target)? onRemember;
   final Future<void> Function(BrowseTarget target)? onRemove;
@@ -79,6 +99,14 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
         widget.sendUpgrade != null;
   }
 
+  bool get _canMaintain =>
+      _canUpgrade &&
+      widget.loadServices != null &&
+      widget.hub != null &&
+      widget.watchApply != null &&
+      widget.watchUninstall != null &&
+      widget.serviceAction != null;
+
   bool get _upgradeEnabled => _canUpgrade && _online && !_sending;
 
   bool get _canOpen =>
@@ -103,6 +131,32 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
         _directIP = '';
       });
     }
+  }
+
+  void _openMaintain() {
+    final load = widget.loadServices;
+    final apply = widget.watchApply;
+    final uninstall = widget.watchUninstall;
+    final act = widget.serviceAction;
+    final hub = widget.hub;
+    final runtime = _status?.runtime ?? '';
+    if (!_upgradeEnabled || load == null || apply == null || uninstall == null || act == null || hub == null) {
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ServicePage(
+          nodeKey: widget.ip,
+          hub: hub,
+          load: () => load(widget.ip, runtime),
+          watchApply: (action, filename, bytes) =>
+              apply(widget.ip, runtime, action, filename, bytes),
+          watchUninstall: (id) => uninstall(widget.ip, runtime, id),
+          act: (id, action) => act(widget.ip, runtime, id, action),
+          pick: widget.pickUpgrade,
+        ),
+      ),
+    );
   }
 
   Future<void> _probeDirect(List<String> localIPs) async {
@@ -315,6 +369,8 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
                         unawaited(_load());
                       } else if (value == 'update') {
                         unawaited(_startUpdate());
+                      } else if (value == 'maintain') {
+                        _openMaintain();
                       }
                     },
                     itemBuilder: (context) => [
@@ -327,6 +383,12 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
                           value: 'update',
                           enabled: _upgradeEnabled,
                           child: const Text('更新'),
+                        ),
+                      if (_canMaintain)
+                        PopupMenuItem<String>(
+                          value: 'maintain',
+                          enabled: _upgradeEnabled,
+                          child: const Text('维护'),
                         ),
                     ],
                     child: const Padding(

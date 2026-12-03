@@ -22,6 +22,9 @@ class NodeListPage extends StatelessWidget {
   static const _selfSelected = Color(0xFFF0F0F5);
   static const _line = Color(0xFFD1D1D6);
   static const _muted = Color(0xFF8E8E93);
+  static const scrollPhysics = AlwaysScrollableScrollPhysics(
+    parent: BouncingScrollPhysics(),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +33,7 @@ class NodeListPage extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: ListView.builder(
+          physics: scrollPhysics,
           itemCount: nodes.length,
           itemBuilder: (context, index) {
             final node = nodes[index];

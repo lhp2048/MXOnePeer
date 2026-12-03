@@ -10,11 +10,13 @@ class NodeSplitPage extends StatefulWidget {
     required this.nodes,
     required this.detail,
     this.settings,
+    this.onRefresh,
   });
 
   final List<TailNode> nodes;
   final Widget Function(TailNode node) detail;
   final Widget? settings;
+  final Future<void> Function()? onRefresh;
 
   @override
   State<NodeSplitPage> createState() => _NodeSplitPageState();
@@ -105,24 +107,42 @@ class _NodeSplitPageState extends State<NodeSplitPage> {
     );
   }
 
+  Widget _nodesBody() {
+    if (widget.nodes.isEmpty) {
+      const empty = Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Text('还没有节点'),
+      );
+      if (widget.onRefresh == null) {
+        return empty;
+      }
+      return ListView(
+        physics: NodeListPage.scrollPhysics,
+        children: const [empty],
+      );
+    }
+    return NodeListPage(
+      nodes: widget.nodes,
+      selectedKey: _selectedKey,
+      onOpen: _openNode,
+    );
+  }
+
+  Widget _refreshable(Widget child) {
+    final refresh = widget.onRefresh;
+    if (refresh == null) {
+      return child;
+    }
+    return RefreshIndicator(onRefresh: refresh, child: child);
+  }
+
   Widget _list() {
     return ColoredBox(
       color: const Color(0xFFF2F2F7),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: widget.nodes.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                    child: Text('还没有节点'),
-                  )
-                : NodeListPage(
-                    nodes: widget.nodes,
-                    selectedKey: _selectedKey,
-                    onOpen: _openNode,
-                  ),
-          ),
+          Expanded(child: _refreshable(_nodesBody())),
           if (widget.settings != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
